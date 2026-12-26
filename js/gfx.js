@@ -14,6 +14,10 @@ export const U = {
   uTun: u(new THREE.Vector4()), uTunL: u(new THREE.Vector3(0, 1, 1)), // nearest tunnel: middle and heading; half length, half width, height
 };
 
+/** How far the bike moves while a picture is taken, in shadow map space. */
+export const SMEAR = u(new THREE.Vector3()), STILL = u(new THREE.Vector3());
+const SMEARED = 'uniform vec3 uSmear;\n#ifdef USE_SHADOWMAP\n#if NUM_DIR_LIGHT_SHADOWS > 0\n#ifdef SHADOWMAP_TYPE_PCF\n#define SHADE sampler2DShadow\n#else\n#define SHADE sampler2D\n#endif\nfloat smeared(SHADE m, vec2 z, float a, float b, float r, vec4 c){ float s = getShadow(m, z, a, b, r, c); if (dot(uSmear, uSmear) < 1e-9) return s; for (int j = 1; j < 4; j++) { vec4 o = vec4(uSmear*(float(j)/3.), 0.); s += getShadow(m, z, a, b, r, c + o) + getShadow(m, z, a, b, r, c - o); } return s/7.; }\n#endif\n#endif\n';
+
 /** Exponential fog that is thicker in the valleys and glows towards the sun. */
 export const FOG = /* glsl */`
 uniform vec3 uFog, uGlow, uSun, uFogK;
@@ -46,6 +50,9 @@ export function mat(params = {}, h = {}) {
     f = put(f, 'common', shared + 'uniform vec4 uPop, uTun; uniform vec3 uPopCol, uTunL;\n' + FOG + '\n' + (h.fHead || '')); f = put(f, 'map_fragment', h.fColor); f = put(f, 'roughnessmap_fragment', h.fRough);
     f = put(f, 'normal_fragment_maps', h.fNormal); f = put(f, 'emissivemap_fragment', h.fGlow); f = put(f, 'lights_fragment_end', NEAR + (h.fLight || ''));
     f = put(f, 'tonemapping_fragment', 'gl_FragColor.rgb = withFog(gl_FragColor.rgb, vW);', true); // fog mixes in linear light
+    if (h.key && (h.key === 'body' || h.key.startsWith('mc'))) { // shadows of trees race over a moving bike: smear them along the way it goes, as a camera would, or they flicker
+      s.uniforms.uSmear ||= SMEAR; f = f.replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + SMEARED).replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap\[ i \], directionalLightShadow\.shadowMapSize, directionalLightShadow\.shadowIntensity, directionalLightShadow\.shadowBias, directionalLightShadow\.shadowRadius, vDirectionalShadowCoord\[ i \] \)/, 'smeared( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )'));
+    }
     s.vertexShader = v; s.fragmentShader = f;
   };
   return m;

@@ -4,7 +4,7 @@ import { clamp, lerp, smooth, noise } from './math.js';
 import { at, place, project, LENGTH, ROAD_HALF, tarAt, mouth } from './route.js';
 import * as TR from './terrain.js';
 import { moundAt, reliefAt, onMud, DOG_GATES, TUNNELS } from './course.js';
-import { HOUSES, FACTORY, wallRuns, PLACES, SHOPS, CLOCK, LIGHT, BOATS } from './sites.js';
+import { HOUSES, FACTORY, wallRuns, PLACES, POSTS, SHOPS, CLOCK, LIGHT, BOATS } from './sites.js';
 
 let tea = null; /** The planted fields are laid out with the ground mesh; it hands the lookup over here. */
 export const setTea = fn => { tea = fn; };
@@ -56,7 +56,8 @@ export function buildSolids() {
   for (const t of TUNNELS) for (let o = -t.half; o < t.half; o += 3) for (const x of [1, -1]) box(t.s + o + 1.5, x * (t.wide + 0.45), 0.45, 1.6, 'wall');
   const post = (s, l, r, kind = 'post') => { place(s, l, p); addSolid({ x: p.x, z: p.z, r, kind }); };
   for (const h of SHOPS) box(h.s, h.l, h.d / 2, h.w / 2, 'house'); box(CLOCK.s, CLOCK.l, 1.3, 1.3, 'house'); post(LIGHT.s, LIGHT.l, 2.6, 'house'); for (const [s, l, t] of BOATS) box(s, l, 0.5, 3.4, 'post', t);
-  for (const q of PLACES) { const e = Math.sign(q.l); if (q.built) continue; if (q.kind === 'fuel') { box(q.s, q.l + e * (q.d / 2 - 2.2), 1.9, q.w * 0.3, 'house'); for (const o of [-0.22, 0.22]) box(q.s + o * q.w, q.stop + e * 2.4, 0.4, 0.75, 'post'); } else if (q.kind === 'tyre') { box(q.s, q.l + e * 1.2, q.d / 2 - 1.2, q.w / 2, 'house'); } else if (q.kind === 'food') box(q.s, q.l, q.d / 2 - 0.4, q.w / 2, 'house'); else if (q.kind === 'guest') box(q.s, q.l, q.d / 2, q.w / 2, 'house'); }
+  for (const q of PLACES) { const e = Math.sign(q.l); if (q.built) continue; if (q.kind === 'fuel') { box(q.s, q.l + e * (q.d / 2 - 2.2), 1.9, q.w * 0.3, 'house'); for (const o of [-0.22, 0.22]) box(q.s + o * q.w, q.stop + e * 2.4, 0.4, 0.75, 'post'); } else if (q.kind === 'tyre') { box(q.s, q.l + e * 1.2, q.d / 2 - 1.2, q.w / 2, 'house'); } else if (q.kind === 'food') box(q.s, q.l, q.d / 2 - 0.4, q.w / 2, 'house'); else if (q.kind === 'guest' || q.kind === 'cover') box(q.s, q.l, q.d / 2, q.w / 2, 'house'); }
+  for (const q of POSTS) { box(q.s, 8.2, 1.3, 1.5, 'house'); for (const [o, l] of [[-7, 3.7], [7, -3.7]]) post(q.s + o, l, 0.3); }
   for (const w of wallRuns()) box(w.s, w.l, 0.26, 1.03, 'wall');
 }
 export { at, project };

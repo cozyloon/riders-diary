@@ -13,13 +13,13 @@ export function rest(S, x, z, h, s, o) { const sh = Math.sin(h), ch = Math.cos(h
 const R = {};
 /** Read a bike into a flat snapshot, stamped with this device's own clock in ms. */
 export function take(b, t, away = false) {
-  rest(b.spec, b.x, b.z, b.h, b.s, R); const o = { t, air: b.air, key: b.key, running: b.running || b.crank > 0, brakeOn: b.brakeOn, light: b.light, ind: b.ind, crashSide: b.crashSide, surf: b.surf, gear: b.gear, soft: soft(b), away };
+  rest(b.spec, b.x, b.z, b.h, b.s, R); const o = { t, air: b.air, key: b.key, running: b.running || b.crank > 0, brakeOn: b.brakeOn, light: b.light, ind: b.ind, crashSide: b.crashSide, surf: b.surf, gear: b.gear, soft: soft(b), parcel: Boolean(b.parcel), away };
   for (const k of F) o[k] = k === 'rpm' ? rpm(b) : b[k]; if (!b.air) { o.y = b.y - R.y; o.vy = 0; } o.pitch = b.pitch - R.pitch; if (away) o.v = o.acc = o.kappa = o.thr = 0; return o;
 }
-export const pack = o => [Math.round(o.t), (o.air ? 1 : 0) | (o.key ? 2 : 0) | (o.running ? 4 : 0) | (o.brakeOn ? 8 : 0) | o.light << 4 | (o.ind + 1) << 6 | (o.crashSide > 0 ? 256 : 0) | (o.away ? 512 : 0) | Math.max(0, SURF.indexOf(o.surf)) << 10 | o.gear << 13 | o.soft << 16, ...F.map((k, i) => +o[k].toFixed(DP[i]))];
+export const pack = o => [Math.round(o.t), (o.air ? 1 : 0) | (o.key ? 2 : 0) | (o.running ? 4 : 0) | (o.brakeOn ? 8 : 0) | o.light << 4 | (o.ind + 1) << 6 | (o.crashSide > 0 ? 256 : 0) | (o.away ? 512 : 0) | Math.max(0, SURF.indexOf(o.surf)) << 10 | o.gear << 13 | o.soft << 16 | (o.parcel ? 262144 : 0), ...F.map((k, i) => +o[k].toFixed(DP[i]))];
 /** Back from the wire; null if it is not a sound snapshot. */
 export function unpack(a) {
-  if (!Array.isArray(a) || a.length !== F.length + 2 || !a.every(Number.isFinite) || Math.abs(a[2]) > 1e4 || Math.abs(a[3]) > 1e4 || Math.abs(a[7]) > 120) return null; const f = a[1], o = { t: a[0], air: !!(f & 1), key: !!(f & 2), running: !!(f & 4), brakeOn: !!(f & 8), light: f >> 4 & 3, ind: clamp((f >> 6 & 3) - 1, -1, 1), crashSide: f & 256 ? 1 : -1, away: !!(f & 512), surf: SURF[f >> 10 & 7] || 'tar', gear: f >> 13 & 7, soft: f >> 16 & 3 };
+  if (!Array.isArray(a) || a.length !== F.length + 2 || !a.every(Number.isFinite) || Math.abs(a[2]) > 1e4 || Math.abs(a[3]) > 1e4 || Math.abs(a[7]) > 120) return null; const f = a[1], o = { t: a[0], air: !!(f & 1), key: !!(f & 2), running: !!(f & 4), brakeOn: !!(f & 8), light: f >> 4 & 3, ind: clamp((f >> 6 & 3) - 1, -1, 1), crashSide: f & 256 ? 1 : -1, away: !!(f & 512), surf: SURF[f >> 10 & 7] || 'tar', gear: f >> 13 & 7, soft: f >> 16 & 3, parcel: !!(f & 262144) };
   F.forEach((k, i) => { o[k] = a[i + 2]; }); return o;
 }
 /** Where that bike is dt seconds later, if nothing changes. Everything fades to a stop when no news comes for a second. */
@@ -35,7 +35,7 @@ export function predict(a, dt, o = {}) {
 /** Sender. step(bike, now ms, rtt) gives the next message or null. ev = things friends should see or hear at once. */
 export function makeSender() {
   let last = null, at = -1e9, ev = []; const P = {};
-  const wrong = (b, t) => { const c = take(b, t), p = predict(last, (t - last.t) / 1000, P); if (c.air !== last.air || c.key !== last.key || c.running !== last.running || c.brakeOn !== last.brakeOn || c.light !== last.light || c.ind !== last.ind || c.gear !== last.gear || c.soft !== last.soft || c.away !== last.away || !c.crash !== !last.crash) return true;
+  const wrong = (b, t) => { const c = take(b, t), p = predict(last, (t - last.t) / 1000, P); if (c.air !== last.air || c.key !== last.key || c.running !== last.running || c.brakeOn !== last.brakeOn || c.light !== last.light || c.ind !== last.ind || c.gear !== last.gear || c.soft !== last.soft || c.parcel !== last.parcel || c.away !== last.away || !c.crash !== !last.crash) return true;
     return Math.hypot(c.x - p.x, c.z - p.z) > 0.1 + Math.abs(c.v) * 0.004 || Math.abs(wrapPi(c.h - p.h)) > 0.035 || Math.abs(c.lean - p.lean) > 0.07 || Math.abs(c.steer - p.steer) > 0.12 || Math.abs(c.v - p.v) > 0.6 || Math.abs(c.trick - p.trick) > 0.05 || Math.abs(c.pitch - p.pitch) > 0.09 || (c.air && Math.abs(c.y - p.y) > 0.12) || Math.abs(c.stopped - p.stopped) > 0.3 || Math.abs(c.rpm - p.rpm) > 1300 || Math.abs(c.thr - p.thr) > 0.45; };
   return {
     sent: 0, event(e, t) { const i = EVENTS.indexOf(e.type); if (i >= 0 && ev.length < 12) ev.push([i, Math.round(t), +(e.a ?? e.fall ?? 1).toFixed(2), +(e.n ?? 0).toFixed(2)]); }, reset() { last = null; at = -1e9; ev = []; },

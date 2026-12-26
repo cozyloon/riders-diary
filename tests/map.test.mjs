@@ -44,7 +44,7 @@ test('traffic keeps to its own roads and the bus stays off the jungle track', ()
   const r = makeRide({ s: 3400 }), b = r.bike; for (let i = 0; i < 60 * 90; i++) { r.tick({ ...idle(), front: 1 }); for (const t of r.traffic.tuks) assert.ok(t.zone ? t.s > 2990 && t.s < 4700 : t.s > 0 && t.s < 1720, `vehicle ${t.id} at ${t.s}`); } assert.equal(b.crash, 0);
 });
 test('the sea stops a bike, and it is stood up again on land', () => {
-  const r = rig(), b = r.bike, p = place(4420, -30, {}); standAt(b, p.x, p.z, Math.PI / 2); r.log.length = 0; r.go(12, { throttle: 0.6 }); assert.ok(r.has('crash', 'water')); r.go(4); assert.ok(!ground(b.x, b.z, {}).water, 'dry'); assert.equal(b.surf === undefined, false);
+  const r = rig(), b = r.bike, p = place(4420, -30, {}); standAt(b, p.x, p.z, Math.PI / 2); r.log.length = 0; for (let i = 0; i < 900 && !r.has('crash', 'water'); i++) r.go(1 / 60, { throttle: 0.6 }); assert.ok(r.has('crash', 'water')); r.go(4); assert.ok(!ground(b.x, b.z, {}).water, 'dry'); assert.equal(b.surf === undefined, false);
 });
 
 import { makeGifts } from '../js/gifts.js'; import { roadDistance, nearest } from '../js/map.js'; import { BIKES } from '../js/bikes.js'; import { rng } from '../js/math.js';

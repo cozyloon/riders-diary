@@ -1,6 +1,6 @@
 // The rules of a lobby: who is in, who is ready, who is host, and what happens when somebody drops out. No graphics, no sockets,
 // so the tests can run a whole room in memory. One rider is host and owns the list; if they vanish the next in line takes over.
-export const VERSION = 2, MAX = 2, KEEP = 90000, LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0 or 1, which look alike
+export const VERSION = 3, MAX = 2, KEEP = 90000, LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0 or 1, which look alike
 export const makeCode = (rnd = n => crypto.getRandomValues(new Uint32Array(1))[0] % n) => Array.from({ length: 6 }, () => LETTERS[rnd(LETTERS.length)]).join('');
 /** What a person typed, or a whole invite link, down to a code; '' if it cannot be one. */
 export const readCode = t => { let s = String(t || ''); const m = s.match(/[?&]join=([a-z0-9]+)/i); if (m) s = m[1]; s = s.toUpperCase().replace(/[^A-Z0-9]/g, ''); return s.length === 6 && [...s].every(c => LETTERS.includes(c)) ? s : ''; };

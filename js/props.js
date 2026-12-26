@@ -6,18 +6,19 @@ import * as TR from './terrain.js';
 import { LOGS, DOG_GATES, TUNNELS } from './course.js';
 import { makeTunnels } from './tunnel.js';
 import { addSolid } from './world.js';
-import { HOUSES, FACTORY, roadside, PLACES, SHOPS, CLOCK, LIGHT, BOATS } from './sites.js';
+import { HOUSES, FACTORY, roadside, PLACES, SHOPS, CLOCK, LIGHT, BOATS, POSTS, CARDS } from './sites.js';
+import { makeCards } from './cards.js';
 import { buildTown, makeBus, SIGNS2, SIGNS3 } from './town.js';
 
 const pt = (s, l) => { const p = place(s, l, {}); return { x: p.x, z: p.z, h: p.h, y: p.y }; };
 /** Places where nothing may grow. */
 export const clearings = [...HOUSES.map(h => ({ ...pt(h[0], h[1]), r: Math.max(h[4], h[5]) * 0.66 })), ...[-19, -6, 7, 20].map(o => ({ ...pt(FACTORY.s + o, FACTORY.l), r: 12 })), ...DOG_GATES.map(g => ({ ...pt(g.s, g.side * 6), r: 3.4 })), { ...pt(LENGTH - 8, 9), r: 6 }, { ...pt(733, -12), r: 5 }, ...TUNNELS.flatMap(t => [-1, -0.5, 0, 0.5, 1].flatMap(k => [-5, 5].map(l => ({ ...pt(t.s + k * t.half, l), r: 7.5 })))), { ...pt(FINISH + 14, 0), r: 6 },
-  ...SHOPS.map(h => ({ ...pt(h.s, h.l), r: 7.4 })), ...PLACES.filter(p => !p.built).flatMap(p => [-0.32, 0, 0.32].map(e => ({ ...pt(p.s + e * p.w, p.l), r: Math.max(p.d * 0.62, 3.4) }))), ...PLACES.filter(p => p.kind === 'fuel').flatMap(p => [-0.4, 0, 0.4].map(e => ({ ...pt(p.s + e * p.w, p.stop), r: 6 }))), { ...pt(CLOCK.s, CLOCK.l), r: 4 }, { ...pt(LIGHT.s, LIGHT.l), r: 6 }, { ...pt(7198, 0), r: 9 }, ...BOATS.map(([s, l]) => ({ ...pt(s, l), r: 5 }))];
+  ...SHOPS.map(h => ({ ...pt(h.s, h.l), r: 7.4 })), ...PLACES.filter(p => !p.built).flatMap(p => [-0.32, 0, 0.32].map(e => ({ ...pt(p.s + e * p.w, p.l), r: Math.max(p.d * 0.62, 3.4) }))), ...PLACES.filter(p => p.kind === 'fuel').flatMap(p => [-0.4, 0, 0.4].map(e => ({ ...pt(p.s + e * p.w, p.stop), r: 6 }))), { ...pt(CLOCK.s, CLOCK.l), r: 4 }, { ...pt(LIGHT.s, LIGHT.l), r: 6 }, { ...pt(7198, 0), r: 9 }, ...BOATS.map(([s, l]) => ({ ...pt(s, l), r: 5 })), ...POSTS.flatMap(p => [{ ...pt(p.s, 8), r: 4.6 }, { ...pt(p.s - 5, 5), r: 3.4 }, { ...pt(p.s + 5, -5), r: 3.4 }]), ...CARDS.map(c => ({ x: c.x, z: c.z, r: 1.5 }))];
 
 function textSheet(list) { // painted signboards on one canvas
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 1024; const g = cv.getContext('2d'), r = rng(8); list.forEach(([a, b, bg, fg], i) => { const x = (i % 2) * 512, y = (i >> 1) * 170; g.fillStyle = bg; g.fillRect(x, y, 512, 170); g.strokeStyle = fg; g.lineWidth = 7; g.strokeRect(x + 12, y + 12, 488, 146); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 58px "Noto Sans Sinhala","Nirmala UI","Iskoola Pota",sans-serif'; g.fillText(a, x + 256, y + 60, 460); g.font = '700 40px Georgia,serif'; g.fillText(b, x + 256, y + 122, 460); for (let k = 0; k < 60; k++) { g.fillStyle = `rgba(60,40,20,${r() * 0.14})`; g.fillRect(x + r() * 512, y + r() * 170, r() * 50, r() * 5); } }); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
-const SIGNS = [['තේ කම්හල', 'TEA FACTORY', '#f2ead2', '#1d4b36'], ['තේ කඩේ', 'TEA SHOP', '#b5312a', '#fff3d6'], ['තැඹිලි', 'KING COCONUT', '#e59a2b', '#40220a'], ['ගම', 'VILLAGE', '#f2ead2', '#7a2418'], ['දිය ඇල්ල', 'WATERFALL', '#20584c', '#f5ecd2'], ['පාලම', 'STONE BRIDGE', '#f2ead2', '#26221c'], ['මීදුම් කැලය', 'MISTY FOREST', '#23402c', '#ecead0'], ['කඳු මුදුන', 'SUMMIT', '#f2ead2', '#7a2418'], ['කඳු මුදුන', 'SUMMIT 1,750 M', '#a8281f', '#fff3d6'], ['බේකරිය', 'BAKERY', '#35627a', '#fff3d6']];
+const SIGNS = [['තේ කම්හල', 'TEA FACTORY', '#f2ead2', '#1d4b36'], ['තේ කඩේ', 'TEA SHOP', '#b5312a', '#fff3d6'], ['තැඹිලි', 'KING COCONUT', '#e59a2b', '#40220a'], ['ගම', 'VILLAGE', '#f2ead2', '#7a2418'], ['දිය ඇල්ල', 'WATERFALL', '#20584c', '#f5ecd2'], ['පාලම', 'STONE BRIDGE', '#f2ead2', '#26221c'], ['මීදුම් කැලය', 'MISTY FOREST', '#23402c', '#ecead0'], ['කඳු මුදුන', 'SUMMIT', '#f2ead2', '#7a2418'], ['කඳු මුදුන', 'SUMMIT 1,750 M', '#a8281f', '#fff3d6'], ['බේකරිය', 'BAKERY', '#35627a', '#fff3d6'], ['රක්ෂණ', 'INSURANCE', '#24408a', '#fff3d6'], ['පොලිසිය', 'POLICE', '#1f2f5c', '#ffffff']];
 
 export function makeProps(T, q, scene) {
   const grp = new THREE.Group(); scene.add(grp);
@@ -103,9 +104,10 @@ export function makeProps(T, q, scene) {
     for (const [m, M] of [[P, MT.paint], [D, MT.paint], [S, MT.glass]]) { const o = new THREE.Mesh(m.build(), M); o.castShadow = o.receiveShadow = true; g.add(o); } const w = new THREE.Mesh(X.build(), new THREE.MeshBasicMaterial({ color: 0x9fb4bc, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })); g.add(w);
     const wheels = [[0, 0.21, 1.02], [0.52, 0.21, -0.78], [-0.52, 0.21, -0.78]].map(p => { const W2 = new Mesh3().paint(lin('#161514')); W2.lathe([[0.12, 0.05], [0.19, 0.055], [0.21, 0.03], [0.21, -0.03], [0.19, -0.055], [0.12, -0.05]], 20, new THREE.Matrix4().makeRotationZ(Math.PI / 2)); W2.paint(lin('#b9bcc0')); W2.lathe([[0.001, 0.035], [0.06, 0.05], [0.125, 0.03], [0.125, -0.03], [0.06, -0.05], [0.001, -0.035]], 8, new THREE.Matrix4().makeRotationZ(Math.PI / 2)); const o = new THREE.Mesh(W2.build(), MT.paint); o.position.set(...p); o.castShadow = true; g.add(o); return o; }); g.visible = false; g.scale.setScalar(1.08); scene.add(g); return { g, wheels, spin: 0, r: 0.23 }; }); { const b = makeBus(MT); scene.add(b.g); tuks.push(b); }
 
-  const o = {};
-  return { group: grp, houses: HOUSES,
+  const o = {}, cards = makeCards(scene, MT.wood);
+  return { group: grp, houses: HOUSES, cards,
     update(dt, time, ride) {
+      cards.update(time, ride.needs.purse);
       for (const m of tuks) m.used = false; ride.traffic.tuks.forEach(t => { const m = tuks[t.hue]; if (m.used && Math.abs(t.s - ride.bike.s) >= 260) return; if (Math.abs(t.s - ride.bike.s) < 260) m.used = true; m.g.visible = Math.abs(t.s - ride.bike.s) < 260; if (!m.g.visible) return; place(t.s, t.lat, o); m.g.position.set(o.x, TR.roadY(t.s, t.lat) + Math.sin(time * 31) * 0.004, o.z); m.g.rotation.set(-Math.atan(o.grade) * t.dir, o.h + (t.dir < 0 ? Math.PI : 0), 0, 'YXZ'); m.spin += Math.abs(t.cur) / m.r * dt; for (const w of m.wheels) w.rotation.x = m.spin; });
     } };
 }

@@ -1,5 +1,5 @@
 // Rider and motorcycle together: turns the physics state into a pose. Hands and feet are solved with IK every frame.
-import { THREE } from './gfx.js';
+import { THREE, Mesh3, mat, lin } from './gfx.js';
 import { makeMotorcycle } from './motorcycle.js';
 import { makePerson } from './people.js';
 import { JACKET, tidy } from './looks.js';
@@ -10,8 +10,11 @@ const step = {};
 
 const V = () => new THREE.Vector3(), Qn = () => new THREE.Quaternion(), E = new THREE.Euler(), T = Qn(), P = V(), W = V(), W2 = V(), pole = V(), qA = Qn(), qH = Qn(), qF = Qn();
 const eq = (x, y, z) => T.setFromEuler(E.set(x, y, z));
+/** A parcel tied on behind the seat. */
+function parcelMesh() { const m = new Mesh3(), c = lin('#b08a58'); m.paint(c); m.box(0, 1.17, -0.66, 0.36, 0.25, 0.3); m.paint(c.map(v => v * 0.72)); m.box(0, 1.297, -0.66, 0.05, 0.004, 0.302); m.box(0, 1.17, -0.811, 0.05, 0.25, 0.004); m.paint(lin('#23262a')); for (const x of [-0.1, 0.1]) { m.box(x, 1.172, -0.66, 0.02, 0.262, 0.312); m.box(x, 1.03, -0.66, 0.018, 0.05, 0.2); } m.paint(lin('#ece6d6')); m.box(0.085, 1.2, -0.813, 0.11, 0.075, 0.004); const o = new THREE.Mesh(m.build(), boxM ||= mat({ vertexColors: true, roughness: 0.85 }, { key: 'parcel' })); o.castShadow = o.receiveShadow = true; o.visible = false; return o; }
+let boxM = null;
 export function makeRider(scene, spec, { coarse = false, hq = true, look = null, lamp = true } = {}) {
-  const yaw = new THREE.Group(), lean = new THREE.Group(), bike = makeMotorcycle(spec, { hq, lamp }), hide = { value: 99 }, hot = { value: new THREE.Color() }, cloth = bodyMaterial(hide, hot); let R = null, b = null; yaw.rotation.order = 'YXZ'; yaw.add(lean); wear(look); lean.add(bike.root); scene.add(yaw);
+  const yaw = new THREE.Group(), lean = new THREE.Group(), bike = makeMotorcycle(spec, { hq, lamp }), hide = { value: 99 }, hot = { value: new THREE.Color() }, cloth = bodyMaterial(hide, hot); let R = null, b = null; yaw.rotation.order = 'YXZ'; yaw.add(lean); wear(look); lean.add(bike.root); scene.add(yaw); const load = parcelMesh(); bike.root.add(load);
   const s = { stand: 0, tuck: 0, look: 0, down: [1, 0], hang: [0, 0], hz: 0, hy: 0, thr: 0, lift: 0 }; let t = 0;
   /** Change clothes, rider or paint. Free if nothing is different. */
   function wear(o) { o = tidy(o); bike.paint(o.paint); const N = makePerson('rider', coarse, o); hot.value.set(JACKET[o.jacket][1]); if (N.key === R?.key) return; if (R) yaw.remove(R.root); R = N; b = R.bones; R.mesh.material = cloth; yaw.add(R.root); }
@@ -22,7 +25,7 @@ export function makeRider(scene, spec, { coarse = false, hq = true, look = null,
     eye(o) { yaw.updateMatrixWorld(true); return o.set(0, 0.075, -0.11).applyQuaternion(b[4].quaternion).add(b[4].position).applyMatrix4(R.root.matrixWorld); }, reset() { s.stand = s.tuck = s.look = 0; s.down = [1, 0]; s.hang = [0, 0]; },
     /** p = interpolated physics state */
     update(dt, p, inp = {}) {
-      t += dt; const S = Math.sin, cr = p.crash, fall = smooth(0, 0.4, cr), rise = smooth(1.55, 2.6, cr), v = Math.abs(p.v); flap.value = damp(flap.value, clamp(v / 16) * 1.5, 4, dt);
+      load.visible = Boolean(p.parcel); t += dt; const S = Math.sin, cr = p.crash, fall = smooth(0, 0.4, cr), rise = smooth(1.55, 2.6, cr), v = Math.abs(p.v); flap.value = damp(flap.value, clamp(v / 16) * 1.5, 4, dt);
       const still = cr ? 0 : p.stopped, park = still * smooth(0.9, 1, still) * (p.key ? 0 : 1), prop = still * (1 - park) * -0.055 - park * 0.17, L = p.lean + prop; // leans on a leg when stopped, on its stand when the key is off
       const rough = p.surf !== 'tar' && v > 3.5 ? 0.62 : 0; s.stand = damp(s.stand, cr ? 0 : p.air ? 0.8 : rough, p.air ? 8 : 3, dt); s.tuck = damp(s.tuck, clamp((v - 19) / 12) * (inp.throttle > 0.5 ? 1 : 0.4) * (1 - s.stand), 2, dt); s.behind = damp(s.behind || 0, !cr && p.v < -0.3 ? 1 : 0, 5, dt); s.look = damp(s.look, clamp(-p.kappa * 9 - (inp.steer || 0) * 0.35, -0.75, 0.75) * (1 - s.behind) + s.behind, 5, dt); s.push = damp(s.push || 0, cr ? 0 : walking(p), 9, dt); s.walk = (s.walk || 0) + p.v * dt * PER_METRE; s.thr = damp(s.thr, Math.max(inp.throttle || 0, p.revIn || 0), 14, dt);
       s.hz = damp(s.hz, clamp(-p.acc * 0.012, -0.05, 0.075), 6, dt); const turn = smooth(0.4, 0.72, Math.abs(p.lean)) * smooth(4, 7, v) * (1 - smooth(22, 28, v)) * (p.air || cr ? 0 : 1);

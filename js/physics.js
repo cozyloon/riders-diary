@@ -12,7 +12,7 @@ export function makeBike(spec, s = 6, lat = -1.3) {
   const b = {
     spec, x: 0, z: 0, y: 0, h: 0, vy: 0, v: 0, m: 0, slip: 0, side: 0,        // y = chassis height above its resting place on flat ground; m = direction of travel
     pitch: 0, pitchV: 0, lean: 0, leanV: 0, steer: 0, kappa: 0, low: 0,
-    cF: 0, cR: 0, nF: 0, nR: 0, air: false, airT: 0, apex: 0, spinF: 0, spinR: 0, wheelF: 0, wheelR: 0, fx: 0, acc: 0,
+    cF: 0, cR: 0, nF: 0, nR: 0, air: false, airT: 0, apex: 0, heldT: 0, heldS: 0, round: 0, hold: 0, spinF: 0, spinR: 0, wheelF: 0, wheelR: 0, fx: 0, acc: 0,
     key: false, kill: false, running: false, crank: 0, we: 0, gear: 0, clutch: 0, locked: false, cut: 0, shift: 0, shiftTo: 0, sinceShift: 9, thr: 0, load: 0, stall: false,
     light: 1, ind: 0, indT: 0, indH: 0, brakeOn: false, wash: 0, back: 0, stopped: 1,
     surf: 'tar', wet: 0, s, lat, d: 0, crash: 0, crashV: 0, crashSide: 1, crashF: 0, crashL: 0, crashKind: '', crashSpin: 0, grace: 0, time: 0, odo: 0, spots: [], spotT: 0, events: [], bumpT: 0,
@@ -26,7 +26,7 @@ const gF = {}, gR = {}, p = {}, dir = { x: 0, z: 0 };
 export function standAt(b, x, z, h) {
   const S = b.spec, sh = Math.sin(h), ch = Math.cos(h); b.x = x; b.z = z; b.h = b.m = h; ground(x + sh * S.lf, z + ch * S.lf, gF); ground(x - sh * S.lr, z - ch * S.lr, gR);
   b.pitch = Math.atan2(gF.y - gR.y, S.lf + S.lr); b.y = gR.y + Math.sin(b.pitch) * S.lr; b.s = gR.s; b.lat = gR.lat; b.d = gR.d; b.surf = gR.surf;
-  for (const k of ['vy', 'v', 'slip', 'pitchV', 'lean', 'leanV', 'steer', 'kappa', 'low', 'cF', 'cR', 'spinF', 'spinR', 'airT', 'crash', 'wash', 'back', 'thr', 'cut', 'shift', 'fx', 'acc', 'bumpT']) b[k] = 0; b.rearT = 0.5; b.loadT = 1; b.trick = b.trickV = b.trickKind = b.trickM = b.trickS = 0; b.air = false; b.locked = false; b.clutch = 0; b.stopped = 1;
+  for (const k of ['vy', 'v', 'slip', 'pitchV', 'lean', 'leanV', 'steer', 'kappa', 'low', 'cF', 'cR', 'spinF', 'spinR', 'airT', 'crash', 'wash', 'back', 'thr', 'cut', 'shift', 'fx', 'acc', 'bumpT']) b[k] = 0; b.rearT = 0.5; b.loadT = 1; b.heldT = b.round = 0; b.trick = b.trickV = b.trickKind = b.trickM = b.trickS = 0; b.air = false; b.locked = false; b.clutch = 0; b.stopped = 1;
 }
 /** Stand it on the road, facing up the route (1) or back down (-1). */
 export function stand(b, s, lat = -1.3, way = 1) { const r = roadOf(s); place(clamp(s, r.i ? r.from : 2, r.i ? r.to : r.to + 4), lat, p); standAt(b, p.x, p.z, wrapPi(p.h + (way < 0 ? Math.PI : 0))); }
@@ -62,6 +62,7 @@ function controls(b, inp, env) {
 function change(b, to) { if (to && to < b.gear && Math.abs(b.v) / b.spec.rR * b.spec.gears[to - 1] * RPM > b.spec.limit * 1.04) return say(b, 'refuse', { why: 'fast' }); b.shiftTo = to; b.shift = 0.001; }
 function stop(b, why) { b.running = false; b.stall = why === 'stall'; say(b, 'engineOff', { why, rpm: rpm(b) }); }
 
+export const HARD = 13; // help: metres a second straight into something solid before the rider comes off, about 47 km/h
 const p2 = {}; const SIDE = 4; // metres a second across the road, at most, with help
 /** One tick. inp = { throttle 0..1, front, rear, clutch 0..1, steer -1..1 (+ = right), and switches }. env = { wet, help 0..1, assist 0..1, gearbox }. help never steers; only assist does, and it is off unless chosen. */
 export function step(b, inp, env) {
@@ -86,8 +87,10 @@ export function step(b, inp, env) {
   const sd = Math.sign(inp.steer), much = Math.abs(inp.steer), fastH = smooth(8, 13, v) * onRoad * sure; let ask = inp.steer * kAsk;
   if (much && fastH) {
     const bend = Math.max(0, -at(b.s + way * v * 0.25, p2).k * way * sd), here = Math.max(0, -p.k * way * sd), side = SIDE * lerp(1, 0.45, smooth(0.002, 0.01, bend)) * lerp(1, 0.05, smooth(-0.2, 1.7, b.lat * way * sd)), most0 = Math.asin(Math.min(0.9, side / v)), out = -rel * sd, full = smooth(most0 * 0.3, most0, out);
-    const free0 = Math.min(kAsk, much * Math.min(kAsk, 4 / (v * v)) + bend * Math.min(1, much * 2)), kept = clamp(here - Math.max(0, out - most0) * 1.6 / v, -1.5 / (v * v), much * kAsk); ask = lerp(ask, sd * lerp(free0, kept, full), fastH);
-  }
+    const free0 = Math.min(kAsk, much * Math.min(kAsk, 4 / (v * v)) + bend * Math.min(1, much * 2)), kept = clamp(here - Math.max(0, out - most0) * 1.6 / v, -1.5 / (v * v), much * kAsk); // keep holding on a straight and it becomes a full turn; in a bend the key goes on following the bend
+    b.heldT = b.heldS === sd && much > 0.6 ? clamp(b.heldT + (bend + here > 0.003 ? -3 : 1) * DT, 0, 2) : 0; b.heldS = sd; ask = lerp(ask, sd * lerp(free0, kept, full), fastH * smooth(1.2, 0.6, b.heldT));
+  } else if (!much) b.heldT = 0; else if (b.heldS !== sd) { b.heldT = 0; b.heldS = sd; }
+  const round = help && !b.air ? smooth(0.55, 1, b.heldT) * smooth(6.5, 9, v) : 0; // the rider slows down for it
   const k = clamp(ask + follow + calm, -kMech, kMech) * (b.v < 0 ? -1 : 1), kLim = Math.min(Math.tan(S.maxLean) * G, most * 1.02) / (v * v + 0.01) * (1 - Math.min(0.5, Math.abs(b.trick))), kw = clamp(k, -kLim, kLim);
   const target = Math.atan(v * v * kw / G) * smooth(1, 4, v), up = target * b.lean <= 0 || Math.abs(target) < Math.abs(b.lean) * 0.6, // standing it up is quicker than laying it down
      fast = smooth(8, 26, v), rate = S.flick * (1 + 0.35 * sure) * lerp(1, 0.62, fast) * (up ? lerp(1.25, 1.1, fast) : 1), quick = 3.4 + sure * (up ? lerp(3, 0.6, fast) : lerp(1, 0, fast)), want = b.air && b.airT > 0.22 ? 0 : clamp((target - b.lean) * rate, -quick, quick);
@@ -109,14 +112,17 @@ export function step(b, inp, env) {
 
   // a flat tyre squirms, more the faster it goes
   if (tyres < 1 && !b.air) { const w = (1 - tyres) * 2.5 * smooth(5, 16, v) * Math.sin(b.time * 8.3) * 0.0042; b.m += w; b.h = b.m - b.slip; }
-  const v0 = b.v; for (let i = 0; i < SUB && !b.crash; i++) sub(b, S, M, mu, front, rear, help, backing); if (b.crash) return;
+  b.round = round; const v0 = b.v; for (let i = 0; i < SUB && !b.crash; i++) sub(b, S, M, mu, front, rear, help, backing); if (b.crash) return;
   // engine off and the throttle hand forward: walk the bike along with both feet
   const walk = !b.running && !b.crank && !b.air && !backing && (inp.throttle || 0) > 0.1 && b.v < 1.7 && b.v >= 0; b.push = damp(b.push, walk || (backing && b.v < -0.1) ? 1 : 0, 7, DT); if (walk) { b.gear = 0; const top = 1.5 * (1 - 0.7 * smooth(0.05, 0.16, slope(b))); if (b.v < top) b.v = Math.min(top, v0 + 1.4 * DT); }
   b.acc = damp(b.acc, (b.v - v0) / DT, 10, DT); b.stopped = damp(b.stopped, Math.abs(b.v) < 1.1 || backing || (walk && b.v < 1.7) ? 1 : 0, 7, DT); b.odo += Math.abs(b.v) * DT; b.fx = b.acc;
 
   // ---- falls
-  const relPitch = b.pitch - slope(b), held = help && Math.abs(b.trick) > 0.02; if (!held && !b.air && relPitch > (help && v < 4 ? 1.6 : 1.05)) return void crash(b, 'loop'); if (!held && !b.air && relPitch < -0.95) return void crash(b, 'stoppie');
-  if (!b.air) { const lost = (b.spinF < -1 && Math.abs(b.lean) > 0.14 && v > 3.5) || share > 1.14; b.wash = lost ? b.wash + DT * (b.spinF < -1 ? 1.5 : 1) : Math.max(0, b.wash - DT * 2); if (b.wash > lerp(0.3, 0.7, help) || Math.abs(b.slip) > 1.05) return void crash(b, 'lowside'); }
+  if (sure > 0.9) { // help: the rider catches the bike when it tips or slides. Only a hard crash, water or the end of the land brings it down
+    const tip = b.pitch - slope(b); if (!b.air && Math.abs(b.trick) < 0.02 && Math.abs(tip) > 0.5) { b.pitch = damp(b.pitch, slope(b) + Math.sign(tip) * 0.3, 10, DT); b.pitchV *= 0.7; } b.wash = 0; b.slip = clamp(b.slip, -0.5, 0.5);
+  }
+  const relPitch = b.pitch - slope(b), held = help && Math.abs(b.trick) > 0.02; if (!held && !b.air && relPitch > (sure > 0.9 ? 9 : help && v < 4 ? 1.6 : 1.05)) return void crash(b, 'loop'); if (!held && !b.air && relPitch < (sure > 0.9 ? -9 : -0.95)) return void crash(b, 'stoppie');
+  if (!b.air && sure <= 0.9) { const lost = (b.spinF < -1 && Math.abs(b.lean) > 0.14 && v > 3.5) || share > 1.14; b.wash = lost ? b.wash + DT * (b.spinF < -1 ? 1.5 : 1) : Math.max(0, b.wash - DT * 2); if (b.wash > lerp(0.3, 0.7, help) || Math.abs(b.slip) > 1.05) return void crash(b, 'lowside'); }
   if (gR.water > 0.55 || gF.water > 0.8) return void crash(b, 'water');
   if (b.x < EDGE.x0 || b.x > EDGE.x1 || b.z < EDGE.z0 || b.z > EDGE.z1) { say(b, 'edge'); return rescue(b); }
 
@@ -166,7 +172,7 @@ function tyre(want, cap, spin, inertia, v) {
 function sub(b, S, M, mu, front, rear, help, backing) {
   const sh = Math.sin(b.h), ch = Math.cos(b.h), L = S.lf + S.lr, sp = Math.sin(b.pitch), cp = Math.cos(b.pitch);
   ground(b.x + sh * S.lf, b.z + ch * S.lf, gF); ground(b.x - sh * S.lr, b.z - ch * S.lr, gR); if (b.running && b.fuel <= 0) stop(b, 'fuel');
-  if (gF.y - (b.y + sp * S.lf) > 0.62 && b.v > 2.5) return void crash(b, 'edge'); // rode into a bank too steep to climb
+  if (gF.y - (b.y + sp * S.lf) > 0.62 && b.v > 2.5) { if (b.hold <= 0.9) return void crash(b, 'edge'); if (b.bumpT <= 0) { b.bumpT = 0.35; say(b, 'bump', { v: b.v * 0.6, kind: 'edge' }); b.v = Math.max(2.4, b.v * 0.55); } } // rode into a bank too steep to climb
 
   // ---- springs. Compression is measured from the resting position; each wheel leaves the ground at full droop.
   const load = (g, arm, stat, c0) => { const c = clamp(g.y - (b.y + sp * arm), -S.droop - 1, 0.4), cd = clamp((c - c0) / dt, -3.5, 2.6), k = stat / S.droop; return [c, c <= -S.droop ? 0 : Math.max(0, stat + k * c + S.damp * cd * (cd > 0 ? 0.8 : 1.15) + Math.max(0, c - S.travel) * 95000)]; };
@@ -196,7 +202,7 @@ function sub(b, S, M, mu, front, rear, help, backing) {
 
   // ---- forward motion
   const share = clamp((nF + nR) / (M * G), 0, 1.6), air = 0.5 * RHO * S.cda * b.v * Math.abs(b.v), roll = b.v > 0.02 ? (ROLL[b.surf] + 0.05 * (1 - b.airF) + 0.06 * (1 - b.airR)) * (nF + nR) * (b.surf === 'bush' ? smooth(0, 5, b.v) + 0.3 : 1) : 0, inert = M + (nR > 0 && b.spinR === 0 ? extra : 0);
-  const inc = Math.sin(Math.atan(b.slope)), pull = G * (help && Math.abs(inc) > 0.26 ? Math.sign(inc) * (0.26 + (Math.abs(inc) - 0.26) * lerp(1, 0.25, help)) : inc) * share, // help: steep banks pull less
+  const inc = Math.sin(Math.atan(b.slope)), pull = b.round * 7.5 * (nF + nR > 0 ? 1 : 0) + b.hold * 24 * smooth(0.06, 0.4, Math.max(gF.water || 0, gR.water || 0)) * smooth(0.8, 3, b.v) + G * (help && Math.abs(inc) > 0.26 ? Math.sign(inc) * (0.26 + (Math.abs(inc) - 0.26) * lerp(1, 0.25, help)) : inc) * share, // help: steep banks pull less
      push = (fF + fR - air - roll) / inert; let nv = b.v + (push - pull) * dt;
   const hold = (bF + bR + (b.locked ? 60 : 0) + (b.stopped > 0.5 && (b.thr < 0.05 || !b.gear) ? 700 : 0)) / M; if (!backing && b.v >= 0 && nv < 0) nv = 0; if (b.v < 0.06 && nv < 0.12 && hold > Math.abs(pull) && force < 60 && !backing) nv = 0; // brakes, or a foot on the ground, hold it on a hill
   b.v = nv;
@@ -213,7 +219,7 @@ function sub(b, S, M, mu, front, rear, help, backing) {
 
   // ---- air time and landings
   if (!down) { if (!b.air) { b.airT += dt; if (b.airT > 0.05) { b.air = true; b.apex = 0; say(b, 'takeoff', { v: b.v }); } } else { b.airT += dt; b.apex = Math.max(b.apex, b.y - Math.max(gF.y, gR.y)); } }
-  else if (touchd) { const fall = Math.max(0, (nF > 0 && nR > 0 ? (gF.y - gR.y) / L * b.v : b.slope * b.v) - b.vy); b.air = false; const tilt = b.pitch - Math.atan(b.slope); if (b.airT > 0.16) say(b, 'land', { fall, airT: b.airT, apex: b.apex }); if (fall > 9.5 || (b.airT > 0.3 && !(help && b.v < 4) && (tilt < -0.62 || tilt > 0.95 || Math.abs(b.lean) > 0.8))) return void crash(b, 'landing'); b.airT = 0; } else b.airT = 0;
+  else if (touchd) { const fall = Math.max(0, (nF > 0 && nR > 0 ? (gF.y - gR.y) / L * b.v : b.slope * b.v) - b.vy); b.air = false; const tilt = b.pitch - Math.atan(b.slope); if (b.airT > 0.16) say(b, 'land', { fall, airT: b.airT, apex: b.apex }); if (b.hold > 0.9 && fall < 17) { b.v *= 1 - 0.35 * smooth(4, 14, fall) - 0.2 * smooth(0.5, 1.2, Math.abs(tilt)); b.lean *= 0.5; b.leanV = 0; b.pitchV = -tilt * 5; } else if (fall > 9.5 || (b.airT > 0.3 && !(help && b.v < 4) && (tilt < -0.62 || tilt > 0.95 || Math.abs(b.lean) > 0.8))) return void crash(b, 'landing'); b.airT = 0; } else b.airT = 0;
 
   // ---- turning: the course bends with grip, and the tail steps out when the rear tyre is overloaded
   if (down) { const top = b.gripT * G * clamp(Math.max(share, b.loadT * 0.85), 0, 1.6) * (b.spinF < -1 ? 0.35 : 1); let k = b.kappa; const v2 = b.v * b.v; if (v2 * Math.abs(k) > top) k = Math.sign(k) * top / v2; b.m -= k * b.v * dt;
@@ -232,7 +238,7 @@ export function bounce(b, n, e, kind, vn0, round = 0) {
   b.x += n.x * e; b.z += n.z * e; const vx = Math.sin(b.m) * b.v, vz = Math.cos(b.m) * b.v, vn = vx * n.x + vz * n.z - vn0; if (vn >= 0) return;
   const f = -vn; if (round && f < 4.5) { // help: a slow nudge into a trunk scrapes round it instead of stopping dead
     const r = n.x * -Math.cos(b.h) + n.z * Math.sin(b.h), turn = Math.sign(r || b.steer || 1); b.m -= turn * 0.05 * round; b.h = b.m - b.slip; b.v = Math.max(Math.min(b.v, 1.2), b.v * (1 - clamp(f * 0.03))); if (f > 1.2 && b.bumpT <= 0) { b.bumpT = 0.35; say(b, 'bump', { v: f, kind }); } return; }
-  if (f > (round ? 6.5 : 5.2)) { if (crash(b, kind, -Math.sign(n.x * Math.cos(b.h) - n.z * Math.sin(b.h)) || 1)) { b.crashF = n.x * Math.sin(b.h) + n.z * Math.cos(b.h); b.crashL = n.x * Math.cos(b.h) - n.z * Math.sin(b.h); } return; } // the rider lands on the open side
+  if (f > lerp(round ? 6.5 : 5.2, HARD, b.hold)) { if (crash(b, kind, -Math.sign(n.x * Math.cos(b.h) - n.z * Math.sin(b.h)) || 1)) { b.crashF = n.x * Math.sin(b.h) + n.z * Math.cos(b.h); b.crashL = n.x * Math.cos(b.h) - n.z * Math.sin(b.h); } return; } // the rider lands on the open side
   const k = 1.12, tx = vx - vn * n.x * k, tz = vz - vn * n.z * k, v2 = Math.hypot(tx, tz) * (1 - clamp(f * 0.05)); if (Math.abs(b.v) > 0.3) { const along = tx * Math.sin(b.h) + tz * Math.cos(b.h); if (along > 0 && v2 > 0.4) { const m = Math.atan2(tx, tz); b.m = b.m + wrapPi(m - b.m) * 0.75; b.h = b.m; b.slip = 0; b.v = v2; } else b.v = 0; } else b.v = 0;
   if (f > 0.7 && b.bumpT <= 0) { b.bumpT = 0.35; say(b, 'bump', { v: f, kind }); }
 }

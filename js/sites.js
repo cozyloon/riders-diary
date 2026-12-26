@@ -14,6 +14,7 @@ export const PLACES = [
   { id: 't-town', kind: 'tyre', name: 'Nimal Tyre House', s: 3150, l: -12.5, stop: -6.5, w: 11, d: 8 },
   { id: 't-beach', kind: 'tyre', name: 'Palm Tyre Works', s: 4560, l: 12.5, stop: 6.5, w: 9, d: 7 },
   { id: 't-village', kind: 'tyre', name: 'Village Tyre Works', s: 827, l: 12.5, stop: 6.5, w: 9, d: 7 },
+  { id: 'c-town', kind: 'cover', name: 'Lanka Shield Insurance', s: 3178, l: -12.2, stop: -6.2, w: 9, d: 9 },
   { id: 'e-town', kind: 'food', name: 'Rice and Curry', s: 3216, l: 8.4, stop: 5.4, w: 5, d: 3.2 },
   { id: 'e-town2', kind: 'food', name: 'Kottu Corner', s: 3352, l: -8.4, stop: -5.4, w: 5, d: 3.2 },
   { id: 'e-beach', kind: 'food', name: 'Fish Roti Stall', s: 4392, l: -8.4, stop: -5.4, w: 5, d: 3.2 },
@@ -26,6 +27,10 @@ export const PLACES = [
   { id: 'v-light', kind: 'view', name: 'Lighthouse Point', s: 7196, l: 0, stop: 0, w: 8, d: 8, built: true },
   { id: 'v-summit', kind: 'view', name: 'The Summit', s: LENGTH - 14, l: 6, stop: 2, w: 8, d: 8, built: true },
 ]; for (const p of PLACES) { const q = place(p.s, p.stop, {}); p.x = q.x; p.z = q.z; p.y = q.y; }
+/** Police checkpoints: the line across the road. */
+export const POSTS = [{ s: 474, name: 'Factory checkpoint' }, { s: 4340, name: 'Beach checkpoint' }, { s: 5440, name: 'Jungle checkpoint' }]; for (const p of POSTS) { const q = place(p.s, 0, {}); p.x = q.x; p.z = q.z; }
+/** Postcards left beside the roads, a few of them further off: s and lateral offset. */
+export const CARDS = [[88, 4.6], [262, -4.4], [402, 5], [560, -12], [752, 6.5], [905, -4.6], [1062, 4.9], [1190, -4.8], [1330, 5.2], [1512, -4.6], [1655, 5], [3040, -7], [3262, 6.4], [3470, -5], [3640, 5], [3905, -5], [4120, 5.4], [4318, -17], [4470, -24], [4610, 8], [4850, -5], [5080, 6], [5300, -6.5], [7110, 3.4]].map(([s, l]) => { const q = place(s, l, {}); return { s, l, x: q.x, z: q.z, h: q.h }; });
 /** Two-storey shop houses along both sides of the town street: s, lateral offset, width, depth, storeys, colours, sign. */
 export const SHOPS = (() => { const out = [], held = [...PLACES.filter(p => p.s > 3000 && p.s < 3440).map(p => [p.s, p.w / 2 + 1.5, Math.sign(p.l)]), [3262, 6, 1], [3292, 5, -1]]; let n = 0;
   for (const side of [1, -1]) for (let s = side > 0 ? 3062 : 3066; s < 3424;) { const w = 7.5 + Math.round(hash(n, side + 2, 5) * 7) * 0.5, c = s + w / 2, no = held.find(h => h[2] === side && Math.abs(h[0] - c) < h[1] + w / 2); if (no) { s = no[0] + no[1] + 0.2; continue; } if (hash(n, side + 9) > 0.12) out.push({ s: c, l: side * 12.2, w, d: 9, two: hash(n, 6) > 0.3, col: n % 9, sign: n, n }); n++; s += w + 0.35; } return out; })();

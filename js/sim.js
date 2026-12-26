@@ -1,21 +1,22 @@
 // One session in the world: motorcycle, traffic and contact between them, stepped together at 60 Hz. Browser and tests share this.
-import { makeBike, step, bounce, crash, rescue, DT } from './physics.js';
+import { makeBike, step, bounce, crash, rescue, DT, HARD } from './physics.js';
 import { makeTraffic, rainAt, HALF } from './course.js';
 import { BIKES } from './bikes.js';
 import { touch } from './world.js';
 import { place } from './route.js';
-import { damp } from './math.js';
+import { lerp, damp } from './math.js';
 import { makeBackfire } from './backfire.js';
 import { makeRevs } from './revs.js';
 import { makeNeeds } from './needs.js';
+import { makePolice } from './police.js';
 
 export const idle = () => ({ throttle: 0, front: 0, rear: 0, clutch: 0, steer: 0, key: false, start: false, kill: false, up: false, down: false, light: false, left: false, right: false, horn: false, rescue: false, use: false, wheelie: false, stoppie: false });
 export function makeRide({ bike: id = 'supermoto400', help = 0.6, assist = 0, gearbox = 'auto', s, lat, dice } = {}) {
-  const bike = makeBike(BIKES[id], s, lat), traffic = makeTraffic(), fire = makeBackfire(BIKES[id], dice), revs = makeRevs(BIKES[id], dice), needs = makeNeeds(dice), others = [], n = { x: 0, z: 0 }, o = {}, box = {}; let resc = false;
-  const ride = { others, bike, traffic, fire, revs, needs, env: { revs: true, nails: true, wet: 0, help, assist, gearbox }, acc: 0, time: 0,
+  const bike = makeBike(BIKES[id], s, lat), traffic = makeTraffic(), fire = makeBackfire(BIKES[id], dice), revs = makeRevs(BIKES[id], dice), needs = makeNeeds(dice), police = needs.police = makePolice(dice), others = [], n = { x: 0, z: 0 }, o = {}, box = {}; let resc = false;
+  const ride = { others, bike, traffic, fire, revs, needs, police, env: { revs: true, nails: true, wet: 0, help, assist, gearbox }, acc: 0, time: 0,
     tick(inp, out) {
       const ev = bike.events; ev.length = 0; bike.ownClutch = ride.env.gearbox === 'clutch'; if (inp.rescue && !resc && bike.crash === 0) rescue(bike, ride.env); resc = inp.rescue;
-      const rain = rainAt(bike.s); ride.env.wet = damp(ride.env.wet, rain, rain > ride.env.wet ? 0.6 : 0.12, DT); bike.revIn = revs.step(bike, inp, ride.env.revs, fire); step(bike, inp, ride.env); needs.step(bike, inp, ride.env); fire.step(bike, ev); traffic.step(DT, bike, ev.some(e => e.type === 'horn'), others); ev.push(...traffic.events); ride.time += DT; contacts(); if (out) for (const e of ev) out.push(e);
+      const rain = rainAt(bike.s); ride.env.wet = damp(ride.env.wet, rain, rain > ride.env.wet ? 0.6 : 0.12, DT); bike.revIn = revs.step(bike, inp, ride.env.revs && !(needs.purse && police.near(bike)), fire); step(bike, inp, ride.env); needs.step(bike, inp, ride.env); fire.step(bike, ev); traffic.step(DT, bike, ev.some(e => e.type === 'horn'), others); ev.push(...traffic.events); ride.time += DT; contacts(); if (needs.purse) { police.step(bike, needs.purse, ev); needs.purse.step(bike, ev); } bike.parcel = Boolean(needs.purse?.parcel); if (out) for (const e of ev) out.push(e);
     },
     /** Feed any frame time; runs whole 60 Hz steps and returns the leftover fraction for smooth drawing. */
     advance(frame, inp, out, before) { ride.acc += Math.min(frame, 0.1); while (ride.acc >= DT - 1e-9) { before && before(); ride.tick(inp, out); ride.acc -= DT; } return Math.max(0, ride.acc / DT); } };
@@ -30,7 +31,7 @@ export function makeRide({ bike: id = 'supermoto400', help = 0.6, assist = 0, ge
   function nudge(f, sh, ch) {
     if (Math.abs(f.x - bike.x) > 3 || Math.abs(f.z - bike.z) > 3 || Math.abs(f.y - bike.y) > 1.2) return; const fs = Math.sin(f.h), fc = Math.cos(f.h); let best = null;
     for (const a of [0.66, 0, -0.6]) for (const c of [0.66, 0, -0.6]) { const x = bike.x + sh * a - f.x - fs * c, z = bike.z + ch * a - f.z - fc * c, d = Math.hypot(x, z), e = 0.6 - d; if (e > 0 && (!best || e > best.e)) best = { e, x: d > 0.01 ? x / d : ch, z: d > 0.01 ? z / d : -sh }; }
-    if (!best) return; const vn = (Math.sin(bike.m) * bike.v - Math.sin(f.m) * f.v) * best.x + (Math.cos(bike.m) * bike.v - Math.cos(f.m) * f.v) * best.z; if (vn < -7.5) return void crash(bike, 'rider', Math.sign(best.x * ch - best.z * sh) || 1);
+    if (!best) return; const vn = (Math.sin(bike.m) * bike.v - Math.sin(f.m) * f.v) * best.x + (Math.cos(bike.m) * bike.v - Math.cos(f.m) * f.v) * best.z; if (vn < -lerp(7.5, HARD, bike.hold)) return void crash(bike, 'rider', Math.sign(best.x * ch - best.z * sh) || 1);
     bike.x += best.x * best.e * 0.5; bike.z += best.z * best.e * 0.5; if (vn >= 0) return; const along = best.x * sh + best.z * ch, across = best.x * ch - best.z * sh; bike.v -= vn * along * 0.6; if (Math.abs(bike.v) > 2) { const t = -vn * across * 0.5 / Math.abs(bike.v); bike.m += Math.max(-0.05, Math.min(0.05, t)); bike.h = bike.m - bike.slip; } if (vn < -1 && bike.bumpT <= 0) { bike.bumpT = 0.4; bike.events.push({ type: 'bump', v: -vn, kind: 'rider' }); }
   }
   return ride;

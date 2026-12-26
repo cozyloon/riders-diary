@@ -1,10 +1,12 @@
 // The map: a small one that turns with the rider, and a page with the whole island. Both draw the same roads, land, places and friends on a 2D canvas.
 import { ROADS, G_ROADS as G, LENGTH, JOIN_S, project, at, T_VILLAGE, T_LIGHT, roadOf, place } from './route.js';
-import { PLACES, SHOPS, HOUSES } from './sites.js';
+import { PLACES, SHOPS, HOUSES, POSTS } from './sites.js';
+import { roadDistance } from './roads.js';
 import * as TR from './terrain.js';
 import { clamp, smooth } from './math.js';
 
-export const KINDS = { fuel: ['Petrol', '#b3301f'], tyre: ['Tyres', '#2a2d2e'], food: ['Food', '#a86412'], guest: ['Rooms', '#2f5f86'], view: ['Viewpoint', '#2f6b47'] };
+export const KINDS = { fuel: ['Petrol', '#b3301f'], tyre: ['Tyres', '#2a2d2e'], food: ['Food', '#a86412'], guest: ['Rooms', '#2f5f86'], view: ['Viewpoint', '#2f6b47'], cover: ['Insurance', '#24408a'] };
+const MARK = { ...KINDS, police: ['Police', '#1f2f5c'], parcel: ['Parcel', '#e3a83a'] };
 let land = null, roads = null;
 /** The land seen from above, one pixel per 2.5 m, painted once. */
 function paint() {
@@ -21,10 +23,11 @@ function paint() {
 }
 function lines() { return ROADS.map(r => { const p = new Path2D(), a = r.off + r.lo, z = r.off + Math.min(r.n - 1, r.i ? r.n : r.to - r.s0 + 12); for (let k = a; k <= z; k += 3) p.lineTo(G.X[k], G.Z[k]); p.lineTo(G.X[z], G.Z[z]); return { r, p }; }); }
 const glyph = { // drawn in a box from -1 to 1
+  cover(c) { c.beginPath(); c.moveTo(0, -0.62); c.lineTo(0.5, -0.42); c.quadraticCurveTo(0.52, 0.3, 0, 0.64); c.quadraticCurveTo(-0.52, 0.3, -0.5, -0.42); c.closePath(); c.fill(); }, police(c) { c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 0.28 : 0.66; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); c.fill(); }, parcel(c) { c.fillStyle = '#2b1b04'; c.fillRect(-0.5, -0.42, 1, 0.86); c.fillStyle = '#e3a83a'; c.fillRect(-0.08, -0.42, 0.16, 0.86); c.fillRect(-0.5, -0.16, 1, 0.1); },
   fuel(c) { c.fillRect(-0.55, -0.6, 0.7, 1.2); c.beginPath(); c.moveTo(0.15, -0.1); c.lineTo(0.42, -0.1); c.lineTo(0.42, 0.42); c.lineTo(0.62, 0.42); c.lineTo(0.62, -0.3); c.lineTo(0.36, -0.56); c.stroke(); },
   tyre(c) { c.beginPath(); c.arc(0, 0, 0.5, 0, 7); c.lineWidth *= 1.9; c.stroke(); }, food(c) { c.beginPath(); c.arc(0, 0, 0.58, 0, Math.PI); c.fill(); c.beginPath(); for (const x of [-0.22, 0.22]) { c.moveTo(x, -0.2); c.lineTo(x, -0.58); } c.stroke(); },
   guest(c) { c.fillRect(-0.62, 0, 1.24, 0.3); c.fillRect(-0.62, -0.42, 0.16, 0.92); c.fillRect(0.46, 0.1, 0.16, 0.4); c.beginPath(); c.arc(-0.22, -0.16, 0.17, 0, 7); c.fill(); }, view(c) { c.beginPath(); c.moveTo(-0.65, 0.45); c.lineTo(-0.15, -0.45); c.lineTo(0.12, 0.02); c.lineTo(0.28, -0.2); c.lineTo(0.65, 0.45); c.closePath(); c.fill(); } };
-function icon(c, kind, x, y, r) { c.save(); c.translate(x, y); c.fillStyle = KINDS[kind][1]; c.strokeStyle = '#fff6e4'; c.lineWidth = r * 0.18; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill(); c.stroke(); c.scale(r * 0.92, r * 0.92); c.fillStyle = '#fff6e4'; c.lineWidth = 0.19; c.lineCap = c.lineJoin = 'round'; glyph[kind](c); c.restore(); }
+function icon(c, kind, x, y, r) { c.save(); c.translate(x, y); c.fillStyle = MARK[kind][1]; c.strokeStyle = '#fff6e4'; c.lineWidth = r * 0.18; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill(); c.stroke(); c.scale(r * 0.92, r * 0.92); c.fillStyle = '#fff6e4'; c.lineWidth = 0.19; c.lineCap = c.lineJoin = 'round'; glyph[kind](c); c.restore(); }
 function arrow(c, x, y, r, turn, col) { c.save(); c.translate(x, y); c.rotate(turn); c.beginPath(); c.moveTo(0, -r); c.lineTo(r * 0.72, r * 0.8); c.lineTo(0, r * 0.42); c.lineTo(-r * 0.72, r * 0.8); c.closePath(); c.fillStyle = col; c.strokeStyle = '#14241c'; c.lineWidth = r * 0.24; c.lineJoin = 'round'; c.stroke(); c.fill(); c.restore(); }
 /** Land and roads with the canvas already turned so that world x, z can be used as they are. k = pixels per metre. */
 function ground(c, k, wide) {
@@ -33,38 +36,32 @@ function ground(c, k, wide) {
   for (const [grow, main, dirt] of [[1.55, '#4a3a28', '#6b4a2a'], [1, '#fbf1da', '#e0b87c']]) for (const { r, p } of roads) { c.lineWidth = w * grow; c.strokeStyle = main; c.stroke(p); if (r.id === 'loop' || r.id === 'hill') { const q = new Path2D(), [a, b] = r.id === 'loop' ? [4690, r.end - 30] : [1075, 1395]; for (let s = a; s <= b; s += 4) { const i = r.off + s - r.s0; q.lineTo(G.X[i | 0], G.Z[i | 0]); } c.strokeStyle = dirt; if (grow === 1) c.stroke(q); } }
 }
 
-/** Metres along the roads between two places, taking the shorter way round. */
-const NODES = { start: [[0, JOIN_S], [1, 3000]], village: [[0, T_VILLAGE], [1, ROADS[1].end]], light: [[1, T_LIGHT], [2, ROADS[2].s0]] };
-export function roadDistance(a, b) {
-  const ra = roadOf(a).i, rb = roadOf(b).i, D = {}; let best = ra === rb ? Math.abs(a - b) : 1e9; for (const n in NODES) { const e = NODES[n].find(q => q[0] === ra); D[n] = e ? Math.abs(e[1] - a) : 1e9; }
-  for (let i = 0; i < 3; i++) for (const n in NODES) for (const m in NODES) for (const p of NODES[n]) for (const q of NODES[m]) if (p[0] === q[0]) D[m] = Math.min(D[m], D[n] + Math.abs(p[1] - q[1]));
-  for (const n in NODES) for (const p of NODES[n]) if (p[0] === rb) best = Math.min(best, D[n] + Math.abs(p[1] - b)); return best;
-}
+export { roadDistance };
 export const nearest = (s, kind) => { let best = null; for (const p of PLACES) if (p.kind === kind) { const d = roadDistance(s, p.s); if (!best || d < best.d) best = { p, d }; } return best; };
 export const far = d => (d < 950 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1) + ' km');
 
 export function makeMap(canvas) {
   const c = canvas.getContext('2d'); let t = 0, size = 0;
   return {
-    /** me: { x, z, h }, friends: [{ x, z, h, off, flat }], want: kinds to show at the rim when they are out of view */
+    /** me: { x, z, h }, friends: [{ x, z, h, off, flat }], want: kinds, or places a parcel goes to, to show at the rim when they are out of view */
     small(me, friends, want, dt) {
       t -= dt; if (t > 0) return; t = 0.066; const css = canvas.clientWidth; if (!css) return; const dpr = Math.min(2, devicePixelRatio || 1), S = Math.round(css * dpr); if (S !== size) { size = canvas.width = canvas.height = S; } const R = S / 2, k = R / 170, cy = S * 0.6, ch = Math.cos(me.h), sh = Math.sin(me.h);
       c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, S, S); c.save(); c.beginPath(); c.arc(R, R, R - dpr, 0, 7); c.clip(); c.fillStyle = '#9fb384'; c.fillRect(0, 0, S, S); c.translate(R, cy); c.rotate(me.h); c.scale(-k, -k); c.translate(-me.x, -me.z); ground(c, k, 5.5 * dpr); c.restore();
       const spot = (x, z) => { const dx = x - me.x, dz = z - me.z; return [R - (dx * ch - dz * sh) * k, cy - (dx * sh + dz * ch) * k]; }, rim = (p, m) => { const dx = p[0] - R, dy = p[1] - R, d = Math.hypot(dx, dy), e = R - m; return d <= e ? [p[0], p[1], false] : [R + dx / d * e, R + dy / d * e, true]; };
-      const ic = 8.5 * dpr; for (const p of PLACES) { const q = rim(spot(p.x, p.z), ic * 0.6); if (!q[2]) icon(c, p.kind, q[0], q[1], ic); } for (const w of want) { const n = nearest(project(me.x, me.z).s, w); if (n) { const q = rim(spot(n.p.x, n.p.z), ic * 1.05); icon(c, w, q[0], q[1], ic * 1.15); } }
+      const ic = 8.5 * dpr; for (const p of PLACES) { const q = rim(spot(p.x, p.z), ic * 0.6); if (!q[2]) icon(c, p.kind, q[0], q[1], ic); } for (const p of POSTS) { const q = rim(spot(p.x, p.z), ic * 0.6); if (!q[2]) icon(c, 'police', q[0], q[1], ic); } for (const w of want) { if (typeof w !== 'string') { const q = rim(spot(w.x, w.z), ic * 1.05); icon(c, 'parcel', q[0], q[1], ic * 1.25); continue; } const n = nearest(project(me.x, me.z).s, w); if (n) { const q = rim(spot(n.p.x, n.p.z), ic * 1.05); icon(c, w, q[0], q[1], ic * 1.15); } }
       for (const f of friends) { const q = rim(spot(f.x, f.z), 7 * dpr); c.globalAlpha = f.off ? 0.5 : 1; arrow(c, q[0], q[1], 6.5 * dpr, me.h - f.h, f.flat ? '#ff8a5c' : '#ffd257'); if (f.flat) icon(c, 'tyre', q[0] + 8 * dpr, q[1] - 8 * dpr, 6.5 * dpr); c.globalAlpha = 1; } arrow(c, R, cy, 8 * dpr, 0, '#fff6e4');
       c.beginPath(); c.arc(R, R, R - dpr, 0, 7); c.lineWidth = 2 * dpr; c.strokeStyle = 'rgba(243,234,214,.75)'; c.stroke();
     },
   };
 }
 /** The whole map on a canvas of the given size in CSS pixels. On a wide screen it lies on its side: the way up the hill points right. */
-export function drawWhole(canvas, W, H, me, friends) {
+export function drawWhole(canvas, W, H, me, friends, target = null) {
   const dpr = Math.min(2, devicePixelRatio || 1), c = canvas.getContext('2d'), wide = W > H * 1.05, x0 = -170, x1 = 965, z0 = -510, z1 = at(LENGTH).z + 60; { const a = (z1 - z0) / (x1 - x0); if (wide) W = Math.min(W, H * a); else H = Math.min(H, W * a); } canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   const k = wide ? Math.min(W / (z1 - z0), H / (x1 - x0)) : Math.min(W / (x1 - x0), H / (z1 - z0)), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, spot = (x, z) => (wide ? [W / 2 + (z - cz) * k, H / 2 - (x - cx) * k] : [W / 2 - (x - cx) * k, H / 2 - (z - cz) * k]);
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#8aa574'; c.fillRect(0, 0, W, H); c.save(); c.translate(W / 2, H / 2); if (wide) c.rotate(Math.PI / 2); c.scale(-k, -k); c.translate(-cx, -cz); ground(c, k, 4.5); c.restore();
   const small = Math.min(W, H) < 420, r = small ? 7 : 10; c.font = `600 ${small ? 11 : 13}px system-ui,sans-serif`; c.textBaseline = 'middle'; c.lineJoin = 'round';
   const used = [], placed = PLACES.map(p => { const q = spot(p.x, p.z); return { p, x: q[0], y: q[1] }; }); for (let n = 0; n < 6; n++) for (const a of placed) for (const b of placed) { if (a === b) continue; const dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) || 1, e = r * 2 - d; if (e > 0) { a.x += dx / d * e / 2; a.y += dy / d * e / 2; b.x -= dx / d * e / 2; b.y -= dy / d * e / 2; } }
-  for (const q of placed) icon(c, q.p.kind, q.x, q.y, r);
+  for (const p of POSTS) { const q = spot(p.x, p.z); icon(c, 'police', q[0], q[1], r); } for (const q of placed) icon(c, q.p === target ? 'parcel' : q.p.kind, q.x, q.y, q.p === target ? r * 1.5 : r);
   const label = (t, x, y, a = 'left') => { c.textAlign = a; const w = c.measureText(t).width, l = a === 'left' ? x : a === 'right' ? x - w : x - w / 2; if (l < 2 || l + w > W - 2) { x = clamp(l, 4, W - w - 4); c.textAlign = 'left'; } c.lineWidth = 3.5; c.strokeStyle = 'rgba(255,248,230,.92)'; c.strokeText(t, x, y); c.fillStyle = '#23251d'; c.fillText(t, x, y); };
   for (const [t, s, l] of [['Tea estates', 200, 90], ['Village', 715, 75], ['Misty forest', 1220, 80], ['Summit', 1660, 85], ['Kandewatta', 3240, -80], ['Beach', 4430, 95], ['Jungle track', 5060, -85], ['Lighthouse', 7150, -60]]) { const q = place(s, l, {}), v = spot(q.x, q.z); label(t, v[0], v[1], 'center'); }
   const turn = h => (wide ? Math.PI / 2 - h : -h); for (const f of friends) { const v = spot(f.x, f.z); c.globalAlpha = f.off ? 0.5 : 1; arrow(c, v[0], v[1], 8, turn(f.h), f.flat ? '#ff8a5c' : '#ffd257'); label(f.flat ? f.name + ', flat tyre' : f.name, v[0] + 11, v[1]); c.globalAlpha = 1; } const v = spot(me.x, me.z); arrow(c, v[0], v[1], 10, turn(me.h), '#ffffff'); label('You', v[0] + 12, v[1] - 8);
