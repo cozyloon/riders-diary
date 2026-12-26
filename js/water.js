@@ -23,12 +23,12 @@ export function makeWater(T, q, scene) {
 
   // falling sheets: three curved curtains moving at different speeds
   const fm = shader('attribute float aD; varying vec2 vU2; varying float vD2; varying vec3 vP; void main(){ vU2 = uv; vD2 = aD; vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    /* glsl */`${''}uniform float uTime; uniform sampler2D uNoise; uniform vec3 uFog, uGlow, uSun, uFogK, uSunCol, uHorizon; varying vec2 vU2; varying float vD2; varying vec3 vP;
+    /* glsl */`${''}uniform float uTime, uNight; uniform sampler2D uNoise; uniform vec3 uFog, uGlow, uSun, uFogK, uSunCol, uHorizon; varying vec2 vU2; varying float vD2; varying vec3 vP;
     FOGFN
     void main(){ float t = vU2.y; float fallS = uTime*(.42 + .10*vD2); vec2 q = vec2(vU2.x*1.6 + vD2*.37, sqrt(t + .03)*1.9 - fallS);
       float s1 = texture2D(uNoise, q*vec2(1.0,.33)).r, s2 = texture2D(uNoise, q*vec2(3.1,.55)).g, s3 = texture2D(uNoise, q*vec2(7.,.8)).b; float s = s1*.45 + s2*.35 + s3*.3;
       float e = 1. - pow(abs(vU2.x*2. - 1.), 2.5), a = smoothstep(.40 + .10*vD2, .66, s + e*.14 + (1. - t)*.10)*smoothstep(0., .22, e + (s2 - .5)*.5); a = mix(a, max(a, .75*e), smoothstep(.12, .0, t));
-      vec3 c = mix(uHorizon*.62, vec3(.95), .35 + .5*s2)*(.52 + .55*smoothstep(.35,.75,s)) + uSunCol*.10*s3; c *= mix(.62, .5, t);
+      vec3 c = mix(uHorizon*.62, vec3(.95), .35 + .5*s2)*(.52 + .55*smoothstep(.35,.75,s)) + uSunCol*.10*s3; c *= mix(.62, .5, t)*(1. - uNight*.93);
       gl_FragColor = vec4(withFog(c, vP), clamp(a*.92, 0., 1.));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -42,7 +42,7 @@ export function makeWater(T, q, scene) {
   const n = q.hq ? 26 : 12, r = rng(6), A = new Float32Array(n * 4); for (let i = 0; i < n; i++) A.set([fall.x - 2 - r() * 5, fall.bottom + r() * 2.5, fall.z + (r() - 0.5) * 9, r()], i * 4);
   const sg = new THREE.InstancedBufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); sg.setIndex([0, 1, 2, 0, 2, 3]); sg.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 4)); sg.instanceCount = n;
   const sm = shader(/* glsl */`attribute vec4 aA; uniform float uTime; varying vec2 p2; varying float al; void main(){ p2 = position.xy; float l = fract(uTime*.22 + aA.w); al = sin(l*3.1416)*.32; vec3 c = aA.xyz + vec3(-l*4., l*3.5, 0.); vec4 mv = viewMatrix*vec4(c, 1.); mv.xy += position.xy*(1.6 + l*4.2); gl_Position = projectionMatrix*mv; }`,
-    'uniform sampler2D uNoise; uniform vec3 uHorizon; uniform float uTime; varying vec2 p2; varying float al; void main(){ float d = 1. - length(p2); if (d < 0.) discard; float n = texture2D(uNoise, p2*.22 + uTime*.03).r; gl_FragColor = vec4(mix(uHorizon, vec3(1.), .4)*.85, d*d*al*(.4 + n));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}', {}, { transparent: true, depthWrite: false });
+    'uniform sampler2D uNoise; uniform vec3 uHorizon; uniform float uTime, uNight; varying vec2 p2; varying float al; void main(){ float d = 1. - length(p2); if (d < 0.) discard; float n = texture2D(uNoise, p2*.22 + uTime*.03).r; gl_FragColor = vec4(mix(uHorizon, vec3(1.), .4)*.85*(1. - uNight*.93), d*d*al*(.4 + n));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}', {}, { transparent: true, depthWrite: false });
   const spray = new THREE.Mesh(sg, sm); spray.frustumCulled = false; spray.renderOrder = 4; grp.add(spray); scene.add(grp);
   const ocean = makeSea(scene);
   return { group: grp, sea: ocean, update(x, z) { grp.visible = Math.hypot(x - b.x, z - b.z) < 420; spray.visible = Math.hypot(x - b.x, z - b.z) < 190; } };
@@ -55,19 +55,19 @@ function makeSea(scene) {
   for (let r = 0; r < rows - 1; r++) for (let c = 0; c < C - 1; c++) { const a = r * C + c; I.push(a, a + C, a + 1, a + 1, a + C, a + C + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aDeep', new THREE.Float32BufferAttribute(D, 1)); g.setIndex(I);
   const m = new THREE.Mesh(g, shader('attribute float aDeep; varying float vD; varying vec3 vP; void main(){ vD = aDeep; vP = position; gl_Position = projectionMatrix*viewMatrix*vec4(position, 1.); }', /* glsl */`
-    uniform float uTime, uWind; uniform sampler2D uNoise; uniform vec3 uZenith, uHorizon, uSunCol; varying float vD; varying vec3 vP;
+    uniform float uTime, uWind, uNight; uniform sampler2D uNoise; uniform vec3 uZenith, uHorizon, uSunCol; varying float vD; varying vec3 vP;
     FOGLIB
     void main(){ vec2 p = vP.xz; vec3 V = cameraPosition - vP; float L = length(V); V /= L; float far = smoothstep(60., 700., L);
       vec4 a = texture2D(uNoise, p*.011 + uTime*vec2(-.006,.003)), b = texture2D(uNoise, p*.047 + uTime*vec2(-.017,-.006)), c = texture2D(uNoise, p*.19 + uTime*vec2(-.05,.02));
       vec2 s = (a.rg - .5)*.34 + (b.gb - .5)*.26 + (c.ga - .5)*.20*(1. - far); vec3 N = normalize(vec3(s.x*mix(1.,.45,far), 1., s.y*mix(1.,.45,far)));
       float swash = sin(uTime*.62 + p.y*.021 + a.b*5.)*.5 + .5, deep = vD - .16 + swash*.42 + (b.r - .5)*.35; if (deep < 0.) discard; // each wave runs up the sand and slides back
       float fr = .02 + .98*pow(1. - max(dot(N, V), 0.), 5.); vec3 R = reflect(-V, N); R.y = abs(R.y); vec3 sky = mix(uHorizon*.92, uZenith, pow(R.y, .55));
-      vec3 light = uSunCol*.55 + uZenith*.6, body = mix(vec3(.13,.34,.30), vec3(.010,.085,.12), smoothstep(.2, 5.5, deep + a.r*1.2))*light; body = mix(body, body*vec3(.8,.95,1.05)*(.75 + a.g*.6), .6);
+      vec3 light = uSunCol*.55*(1. - uNight*.93) + uZenith*.6, body = mix(vec3(.13,.34,.30), vec3(.010,.085,.12), smoothstep(.2, 5.5, deep + a.r*1.2))*light; body = mix(body, body*vec3(.8,.95,1.05)*(.75 + a.g*.6), .6);
       vec3 col = mix(body, sky, clamp(fr, 0., .85)); float gl = pow(max(dot(R, uSun), 0.), 190.)*(1. - far*.4) + pow(max(dot(R, uSun), 0.), 24.)*.06; col += uSunCol*gl*2.2;
       // rollers: lines of foam that move in as the water gets shallow, and lace left on the wet sand
       float ph = deep*1.55 + uTime*.42 + a.r*2.6 + p.y*.012, line = smoothstep(.70, .97, sin(ph*3.1416)*.5 + .5)*smoothstep(3.6, .7, deep), lace = smoothstep(.55, .72, c.r*.55 + b.g*.5), edge = smoothstep(.30, .03, deep);
       float cap = smoothstep(.70, .82, a.g*.5 + b.r*.5 + c.g*.12)*smoothstep(2.5, 6., vD)*.5*(1. - far); float foam = clamp(line*(.35 + lace*.9) + edge*(.4 + lace*.7) + cap, 0., 1.);
-      col = mix(col, vec3(.93,.95,.94)*(uSunCol*.55 + .42), foam*.88); float al = clamp(smoothstep(0., 1.5, deep)*.62 + .30 + fr*.5 + foam, 0., 1.);
+      col = mix(col, vec3(.93,.95,.94)*(uSunCol*.55*(1. - uNight*.9) + .42*(1. - uNight*.93)), foam*.88); float al = clamp(smoothstep(0., 1.5, deep)*.62 + .30 + fr*.5 + foam, 0., 1.);
       gl_FragColor = vec4(withFog(col, vP), al);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>

@@ -2,7 +2,7 @@
 import { clamp, lerp } from './math.js';
 import { popWave } from './pop.js';
 export function makeAudio(spec) {
-  let C = null, out, sfx, mus, rev, noise, L = {}, vol = { sound: 0.8, music: 0.5 }, t0 = 0, next = 0, beat = 0, bird = 2, tick = 0, on = false, frog = 1, eng = null, engV = 0.8, engG = null, pops = [], popV = 0.8, popG = null, tunS = null, tunE = null;
+  let C = null, out, sfx, mus, rev, noise, L = {}, vol = { sound: 0.8, music: 0.5 }, t0 = 0, next = 0, beat = 0, bird = 2, tick = 0, on = false, frog = 1, cricket = 1, eng = null, engV = 0.8, engG = null, pops = [], popV = 0.8, popG = null, tunS = null, tunE = null;
   const env = (g, t, a, d, v) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(v, 0.0002), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
   const gain = (v, to) => { const g = C.createGain(); g.gain.value = v; g.connect(to); return g; };
   const filt = (type, f, q, to) => { const b = C.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; };
@@ -62,7 +62,7 @@ export function makeAudio(spec) {
       set('wind', q * (0.02 + sp * sp * 0.34), 320 + sp * 900); set('air', 0.06 + st.high * 0.12, 200 + 120 * Math.sin(T * 0.37)); const r = { tar: [0.10, 1000, 0.03], earth: [0.17, 520, 0.08], grass: [0.15, 1500, 0.10], mud: [0.2, 260, 0.03], sand: [0.19, 760, 0.05] }[st.surf] || [0.1, 900, 0.03]; set('tyre', q * gnd * sp * r[0] * 1.5, r[1] + sp * 500); set('grit', q * gnd * sp * r[2]);
       set('skid', q * gnd * clamp(st.skid) * (st.surf === 'tar' ? 0.22 : 0.12), st.surf === 'tar' ? 1700 : 600); set('rain', st.rain * 0.11); set('drops', st.rain * 0.07); set('fall', st.fall * 0.5, 500 + st.fall * 900); { const w = Math.max(0, Math.sin(T * 0.62)) ** 2 * 0.7 + Math.max(0, Math.sin(T * 0.41 + 2)) ** 3 * 0.5; set('waves', (st.sea || 0) * (0.07 + w * 0.3), 340 + w * 900); } // surf: each wave breaks and draws back
       set('squeal', q * gnd * clamp(st.squeal) * 0.05, 2100 + sp * 500); if (eng) eng.set(q ? st.rpm : 0, st.load, q && st.engine ? 1 : 0, T);
-      const tk = st.tunnel || 0; tunS.gain.setTargetAtTime(tk * 0.55, T, 0.12); tunE.gain.setTargetAtTime(tk * 0.16, T, 0.12); bird -= dt; if (bird < 0) { bird = lerp(6, 0.9, st.bird) * (0.5 + Math.random()); if (st.bird > 0.12) chirp(); } frog -= dt; if (frog < 0) { frog = 0.7 + Math.random() * 1.6; if (st.rain > 0.3) for (let i = 0; i < 3; i++) osc('square', 520 + Math.random() * 60, T + i * 0.09, 0.004, 0.03, 0.006, sfx, 640); }
+      const tk = st.tunnel || 0; tunS.gain.setTargetAtTime(tk * 0.55, T, 0.12); tunE.gain.setTargetAtTime(tk * 0.16, T, 0.12); cricket -= dt; if (cricket < 0) { cricket = 0.35 + Math.random() * 0.9; if (st.night > 0.3 && st.rain < 0.4 && !st.quiet) { const f = 3900 + Math.random() * 700, n = 3 + (Math.random() * 3 | 0); for (let i = 0; i < n; i++) osc('sine', f, T + i * 0.045, 0.006, 0.026, 0.010 * st.night * (0.4 + Math.random() * 0.8), sfx); } } bird -= dt; if (bird < 0) { bird = lerp(6, 0.9, st.bird) * (0.5 + Math.random()); if (st.bird > 0.12) chirp(); } frog -= dt; if (frog < 0) { frog = 0.7 + Math.random() * 1.6; if (st.rain > 0.3) for (let i = 0; i < 3; i++) osc('square', 520 + Math.random() * 60, T + i * 0.09, 0.004, 0.03, 0.006, sfx, 640); }
       music(st);
     },
     play(k, a = 1) {

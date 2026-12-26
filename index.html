@@ -19,7 +19,7 @@
 <div id="hud" hidden>
   <div id="trip"><b id="odo">0.0</b><span>km</span><span id="place"></span></div>
   <button id="cash" aria-label="Open the wallet" hidden></button><div id="job" hidden><b></b><span></span></div>
-  <button id="mini" aria-label="Open the map"><canvas></canvas></button>
+  <button id="mini" aria-label="Open the map"><canvas></canvas></button><div id="self" role="status"><span data-n="food" hidden><svg viewBox="0 0 24 24"><path d="M3 11h18a9 9 0 0 1-6 8.500H9A9 9 0 0 1 3 11zM8 7c0-2 2-2 2-4M13 7c0-2 2-2 2-4"/></svg><b>Hungry</b></span><span data-n="water" hidden><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></svg><b>Thirsty</b></span><span data-n="sleep" hidden><svg viewBox="0 0 24 24"><path d="M19 14A8 8 0 0 1 10 5a8 8 0 1 0 9 9z"/></svg><b>Tired</b></span></div>
   <button id="pauseBtn" class="icon" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
   <div id="dash">
     <div id="tell"><svg id="tl" viewBox="0 0 24 24"><path d="M11 4L3 12l8 8v-5h9V9h-9z"/></svg><svg id="hb" viewBox="0 0 24 24"><path d="M13 5c6 0 8 3.4 8 7s-2 7-8 7c-2-4-2-10 0-14zM9 7H3M8 12H2M9 17H3"/></svg><svg id="tr" viewBox="0 0 24 24"><path d="M13 4l8 8-8 8v-5H4V9h9z"/></svg></div>
@@ -29,6 +29,7 @@
   </div>
   <div id="ign"><button data-k="key" id="bKey" aria-label="Key"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4.5"/><path d="M12.5 12H22M18 12v4"/></svg><span>Key</span></button><button data-k="kill" id="bKill" aria-label="Kill switch"><svg viewBox="0 0 24 24"><path d="M12 3v8M6.5 7a8 8 0 1 0 11 0"/></svg><span>Kill</span></button><button data-k="start" id="bStart" aria-label="Start the engine"><span>Start</span></button></div>
   <ul id="riders" aria-label="Friends"></ul><p id="net" role="status"></p>
+  <div id="rest" role="status" hidden><b></b><span></span></div>
   <div id="prompt" aria-live="polite"></div>
   <button id="alt" data-k="leave" hidden><kbd>T</kbd><span></span></button>
   <button id="act" data-k="use" hidden><i></i><kbd>G</kbd><span></span></button>

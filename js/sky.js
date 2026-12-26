@@ -4,6 +4,7 @@ import { clamp, lerp, smooth, damp, rng } from './math.js';
 import { height, roadY } from './terrain.js';
 import { at, mood } from './route.js';
 import { rainAt, mistAt } from './course.js';
+import * as clock from './clock.js';
 
 const C = h => new THREE.Color(h);
 // Light along the road: s, zenith, horizon, sun colour, sun power, sky light, fog, glow, cloud cover, exposure
@@ -21,14 +22,17 @@ const KEYS = [
 // Sun height falls through the ride; it stays ahead and to the left so shafts and rims show.
 const SUN = [[0, 20, 46], [500, 33, 58], [900, 42, 62], [1300, 34, 40], [1600, 13, 24], [1760, 8.5, 20]];
 
+// The same sky at sunset and at night: zenith, horizon, sun or moon, fog, glow
+const GOLD = [0x3a4f86, 0xff9c5c, 0xff9648, 0xb98a7c, 0xf07a34].map(C), NIGHT = [C(0x0b1430), C(0x1b2a48), C(0x9fb9ff), C(0x111b30), C(0x1c2b4c)], PALE = C(0x9db4ea);
 export function makeSky(T, q, scene, renderer) {
   const dome = new THREE.Mesh(new THREE.SphereGeometry(50, 40, 24), shader('varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix*mat4(mat3(viewMatrix))*vec4(position, 1.); gl_Position = p.xyww; }', /* glsl */`
-    uniform vec3 uZenith, uHorizon, uSunCol; uniform float uTime, uCloud; uniform sampler2D uNoise; varying vec3 vD; ${FOG}
+    uniform vec3 uZenith, uHorizon, uSunCol; uniform float uTime, uCloud, uNight; uniform sampler2D uNoise; varying vec3 vD; ${FOG}
     void main(){ vec3 d = normalize(vD); float y = max(d.y, 0.), s = max(dot(d, uSun), 0.);
       vec3 c = mix(uHorizon, uZenith, 1. - pow(1. - y, 3.4)); c += uGlow*(pow(s, 5.)*.45 + pow(s, 42.)*.9);
       float clear = 1. - smoothstep(.6, .95, uCloud); c += uSunCol*(smoothstep(.99955, .99985, s)*14. + pow(s, 900.)*2.2)*clear;
+      if (uNight > .02 && d.y > .02) { vec3 q = d*92., g = floor(q); vec3 h = fract(sin(vec3(dot(g, vec3(127.1,311.7,74.7)), dot(g, vec3(269.5,183.3,246.1)), dot(g, vec3(113.5,271.9,124.6))))*43758.5453); vec3 w = q - g - .25 - h*.5; float st = smoothstep(.13, .02, length(w))*step(.86, h.x)*(.35 + 1.6*h.y*h.y)*(.8 + .2*sin(uTime*(1.5 + h.z*3.) + h.x*40.)); c += vec3(.8,.88,1.)*st*uNight*uNight*clear*smoothstep(.02, .25, d.y); }
       if (d.y > .005) { vec2 p = d.xz/(d.y + .13); vec2 w = uTime*vec2(.0022, .0010);
-        float hi = texture2D(uNoise, p*vec2(.045,.12) + w*.6).g; c = mix(c, mix(uHorizon, vec3(1.), .5), smoothstep(.50,.80,hi)*.28*smoothstep(.0,.35,d.y)*clear);
+        float hi = texture2D(uNoise, p*vec2(.045,.12) + w*.6).g; c = mix(c, mix(uHorizon, mix(vec3(1.), uHorizon*1.6, uNight), .5), smoothstep(.50,.80,hi)*.28*smoothstep(.0,.35,d.y)*clear);
         vec2 b = p*.075 + w; float n = texture2D(uNoise, b).r*.60 + texture2D(uNoise, b*3.1 + w).g*.27 + texture2D(uNoise, b*8. + w*2.).b*.13;
         vec2 l = normalize(uSun.xz + 1e-4)*.020; float n2 = texture2D(uNoise, b + l).r*.60 + texture2D(uNoise, b*3.1 + w + l*3.).g*.27 + .065;
         float cv = mix(.63, .28, uCloud), a = smoothstep(cv, cv + .17, n)*smoothstep(.0, .13, d.y), lit = clamp(.55 + (n - n2)*4.2, 0., 1.);
@@ -68,20 +72,23 @@ export function makeSky(T, q, scene, renderer) {
 
   for (const m of [rain, spl, mist]) m.layers.set(1); const S = { dark: 0, tun: 0, rain: 0, mist: 0.2, exposure: 1, sea: 0, flash: 0, lightning: 0, onThunder: null, next: 6 }; let mx = 1e9, mz = 1e9; const tmp = new THREE.Color(), pos = {};
   /** s is the bike's place on the road it is on. */
-  function update(dt, here, focus, cam, jump) {
+  function update(dt, here, focus, cam, jump, min = clock.NOON) {
     const s = mood(here);
     let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1][0] < s) i++; const a = KEYS[i], b = KEYS[i + 1], t = clamp((s - a[0]) / (b[0] - a[0])), k = jump ? 1e3 : 1.2;
     U.uTime.value += dt; U.uZenith.value.lerpColors(a[1], b[1], t); U.uHorizon.value.lerpColors(a[2], b[2], t); U.uSunCol.value.lerpColors(a[3], b[3], t); U.uFog.value.lerpColors(a[6], b[6], t); U.uGlow.value.lerpColors(a[7], b[7], t).multiplyScalar(0.62);
     S.rain = damp(S.rain, rainAt(s), k, dt); S.mist = damp(S.mist, mistAt(s), k, dt); S.sea = smooth(1330, 1480, s); S.exposure = lerp(a[9], b[9], t);
     U.uRain.value = smooth(0.05, 0.6, S.rain); U.uWet.value = damp(U.uWet.value, clamp(S.rain * 1.3), jump ? 1e3 : S.rain > U.uWet.value ? 0.6 : 0.12, dt); U.uCloud.value = lerp(a[8], b[8], t); U.uMist.value = S.mist; U.uWind.value = 0.32 + S.rain * 0.4 + smooth(1450, 1650, s) * 0.35;
-    let j = 0; while (j < SUN.length - 2 && SUN[j + 1][0] < s) j++; const p = SUN[j], n = SUN[j + 1], f = clamp((s - p[0]) / (n[0] - p[0])), el = lerp(p[1], n[1], f) * Math.PI / 180, az = lerp(p[2], n[2], f) * Math.PI / 180;
+    let j = 0; while (j < SUN.length - 2 && SUN[j + 1][0] < s) j++; const p = SUN[j], n = SUN[j + 1], f = clamp((s - p[0]) / (n[0] - p[0])), deg = Math.PI / 180; let el = lerp(p[1], n[1], f) * deg, az = lerp(p[2], n[2], f) * Math.PI / 180;
+    { // the clock bends the light of the place: low and golden twice a day, then the moon takes over where the sun has faded out
+      const D = S.dark = clock.dark(min), G = clock.gold(min) * (1 - S.rain * 0.7) * 0.85, H = clock.height(min), h = clock.hour(min), moon = D > 0.5; S.fade = Math.abs(1 - 2 * D); S.gold = G; U.uNight.value = D; S.high = H;
+      for (const [k, c] of [U.uZenith, U.uHorizon, U.uSunCol, U.uFog, U.uGlow].entries()) { c.value.lerp(tmp.copy(GOLD[k]).multiplyScalar(k === 4 ? 0.62 : 1), G * (k === 0 ? 0.5 : k === 3 ? 0.65 : 0.9)); c.value.lerp(tmp.copy(NIGHT[k]).multiplyScalar(k === 4 ? 0.5 : 1), D); } S.exposure = lerp(S.exposure, 1.5, D);
+      if (moon) { az = (38 + ((h + 12) % 24 - 12) * 5) * Math.PI / 180; el = 0.72 - Math.abs((h + 12) % 24 - 12) * 0.03; } else { az += (h - 10) * 0.1; el = lerp(0.03, el, H); } }
     U.uSun.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
     if (S.rain > 0.7 && dt) { S.next -= dt; if (S.next < 0) { S.next = 9 + Math.random() * 12; S.flash = 1; S.onThunder && S.onThunder(); } } S.flash = Math.max(0, S.flash - dt * 2.6); const fl = S.flash * (0.55 + 0.45 * Math.sin(U.uTime.value * 60));
-    sun.color.copy(U.uSunCol.value); sun.intensity = lerp(a[4], b[4], t) + fl * 1.5; hemi.color.lerpColors(U.uZenith.value, U.uHorizon.value, 0.5).lerp(tmp.set(1, 1, 1), 0.25); hemi.groundColor.setRGB(0.26, 0.21, 0.12); hemi.intensity = lerp(a[5], b[5], t) * 1.35 + fl * 2;
-    if (S.dark > 0) { const k = 1 - S.dark * 0.965; sun.intensity *= k * k; hemi.intensity *= k; for (const c of [U.uZenith, U.uHorizon, U.uFog, U.uGlow, U.uSunCol]) c.value.multiplyScalar(k); S.exposure *= 1 + S.dark * 0.6; } // S.dark 0..1 is night; the day cycle will drive it
+    sun.color.copy(U.uSunCol.value); sun.intensity = (S.dark > 0.5 ? 0.5 * (1 - S.rain * 0.6) : lerp(a[4], b[4], t) * lerp(0.5, 1, S.high)) * S.fade + fl * 1.5; U.uSunCol.value.multiplyScalar(0.15 + 0.85 * S.fade); hemi.color.lerpColors(U.uZenith.value, U.uHorizon.value, 0.5).lerp(tmp.set(1, 1, 1), 0.25); hemi.groundColor.setRGB(0.26, 0.21, 0.12); hemi.intensity = lerp(a[5], b[5], t) * 1.35 * lerp(0.72, 1, S.high) + fl * 2; hemi.color.lerp(PALE, S.dark); hemi.groundColor.lerp(tmp.setRGB(0.05, 0.07, 0.12), S.dark); hemi.intensity = lerp(hemi.intensity, 0.34 + fl * 2, S.dark); spl.material.color.setHex(0xaebcc0).multiplyScalar(1 - S.dark * 0.88);
     const tx = sun.shadow.camera.right * 2 / sun.shadow.mapSize.x * 6; sun.target.position.set(Math.round(focus.x / tx) * tx, Math.round(focus.y / tx) * tx, Math.round(focus.z / tx) * tx); sun.position.copy(sun.target.position).addScaledVector(U.uSun.value, 160);
     U.uFogK.value.set(0.0006 + S.mist * 0.0062 + S.rain * 0.003, focus.y - 6, lerp(0.022, 0.012, smooth(0.3, 0.9, S.mist)));
-    age += dt; if (age > (q.hq ? 5 : 20) || jump) { age = 0; bakeEnv(); } scene.environmentIntensity = 0.42 * (1 - S.dark * 0.95);
+    age += dt; if (age > (q.hq ? 5 : 20) || jump) { age = 0; bakeEnv(); } scene.environmentIntensity = lerp(0.42, 0.5, S.dark);
     rain.visible = S.rain > 0.03; rg.setDrawRange(0, Math.min(q.rain, nR) * 2); spl.visible = S.rain > 0.15;
     if (spl.visible) { const s = here; at(s, pos); for (let m = 0; m < NS; m++) { const o = sp[m]; o.t += dt * 4.2; if (o.t > 1) { o.t = Math.random() * 0.2; const ds = (Math.random() - 0.2) * 16, lat = (Math.random() - 0.5) * 7; at(s + ds, pos); o.x = pos.x - Math.cos(pos.h) * lat; o.z = pos.z + Math.sin(pos.h) * lat; o.y = roadY(s + ds, lat) + 0.03; } M.makeScale(0.02 + o.t * 0.09, 1, 0.02 + o.t * 0.09).setPosition(o.x, o.y, o.z); spl.setMatrixAt(m, M); } spl.instanceMatrix.needsUpdate = true; }
     mg.instanceCount = Math.min(mN, q.mist); if (Math.hypot(focus.x - mx, focus.z - mz) > 18) { mx = focus.x; mz = focus.z; for (let m = 0; m < mN; m++) { const an = r() * 6.283, d = 16 + r() * 45, x = focus.x + Math.sin(an) * d, z = focus.z + 14 + Math.cos(an) * d; mA.array.set([x, height(x, z) + 0.6 + r() * 2.4, z, r()], m * 4); } mA.needsUpdate = true; }

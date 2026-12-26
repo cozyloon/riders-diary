@@ -1,5 +1,5 @@
 // The motorcycle model, built entirely in code. Model space: x to the rider's left, y up, z forward, origin on the ground under the centre of mass.
-import { THREE, Mesh3, mat, lin } from './gfx.js';
+import { THREE, Mesh3, mat, lin, U } from './gfx.js';
 import { vol, meshVolumes, field } from './sdf.js';
 import { TAU, clamp, lerp } from './math.js';
 
@@ -141,7 +141,7 @@ export function makeMotorcycle(S, { colour = 'rust', hq = true, lamp: real = tru
       run = p.wheelR * 0.1; for (let i = 0; i < NL; i++) { belt(i * total / NL - run); chain.setMatrixAt(i, M4.makeRotationFromQuaternion(Q.setFromAxisAngle(X, -o.a)).setPosition(FS.x, o.y, o.z)); } chain.instanceMatrix.needsUpdate = true;
       stand.rotation.z = lerp(-0.34, 0, p.parked || 0); stand.rotation.x = lerp(1.4, 0, p.parked || 0);
       for (let i = 0; i < 2; i++) grip[i].copy(grips[i]).applyQuaternion(tiltQ).applyQuaternion(fork.quaternion).add(HEAD);
-      const on = p.key; glow(tailM, on, p.brakeOn ? 5.5 : p.light ? 1.1 : 0.15); glow(headM, on && p.light, p.light === 2 ? 7 : 4); glow(indL, on && p.ind === -1 && p.blink, 5); glow(indR, on && p.ind === 1 && p.blink, 5); beam.intensity = on && p.light ? (p.light === 2 ? 210 : 120) : 0; beam.angle = p.light === 2 ? 0.42 : 0.52; beam.target.position.set(0, (p.light === 2 ? 0.75 : 0.1) - HEAD.y, 14);
+      const on = p.key; glow(tailM, on, p.brakeOn ? 5.5 : p.light ? 1.1 : 0.15); glow(headM, on && p.light, p.light === 2 ? 7 : 4); glow(indL, on && p.ind === -1 && p.blink, 5); glow(indR, on && p.ind === 1 && p.blink, 5); beam.intensity = on && p.light ? (p.light === 2 ? 210 : 120) * (1 + U.uNight.value * 0.5) : 0; beam.decay = 1.4 - U.uNight.value * 0.45; beam.angle = p.light === 2 ? 0.42 : 0.52; beam.target.position.set(0, (p.light === 2 ? 0.75 : 0.1) - HEAD.y, 14);
     },
   };
 }

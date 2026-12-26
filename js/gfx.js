@@ -11,6 +11,7 @@ export const U = {
   uZenith: u(new THREE.Color(0.2, 0.4, 0.7)), uHorizon: u(new THREE.Color(0.8, 0.8, 0.8)), uCloud: u(0.4),
   uFog: u(new THREE.Color(0.7, 0.75, 0.75)), uGlow: u(new THREE.Color(0.8, 0.5, 0.2)), uFogK: u(new THREE.Vector3(0.002, 100, 0.03)), // density, base height, falloff
   uPop: u(new THREE.Vector4()), uPopCol: u(new THREE.Color(1, 0.6, 0.3)), // the flash of a backfire: position and strength
+  uNight: u(0), uLamp: u(Array.from({ length: 6 }, () => new THREE.Vector4(0, -999, 0, 0))), // how dark it is, and the six nearest lamps: position and power
   uTun: u(new THREE.Vector4()), uTunL: u(new THREE.Vector3(0, 1, 1)), // nearest tunnel: middle and heading; half length, half width, height
 };
 
@@ -33,6 +34,7 @@ vec3 withFog(vec3 c, vec3 wp){ return mix(c, airlight(normalize(wp - cameraPosit
 // every solid surface: the light of a backfire close by, and daylight fading inside a tunnel
 const NEAR = /* glsl */`
 if (uPop.w > .002) { vec3 pl = uPop.xyz - vW; float d2 = dot(pl, pl); if (d2 < 300.) reflectedLight.directDiffuse += diffuseColor.rgb*uPopCol*uPop.w*(max(dot(normal, (viewMatrix*vec4(pl, 0.)).xyz)/sqrt(d2 + .01), 0.)*.8 + .2)/(3. + d2*.8); }
+if (uNight > .01) for (int i = 0; i < 6; i++) { if (uLamp[i].w <= 0.) continue; vec3 pl = uLamp[i].xyz - vW; float d2 = dot(pl, pl); if (d2 > 576.) continue; float k = 1. - d2/576.; reflectedLight.directDiffuse += diffuseColor.rgb*vec3(1., .69, .38)*uLamp[i].w*k*k*(max(dot(normal, (viewMatrix*vec4(pl, 0.)).xyz)/sqrt(d2 + .01), 0.)*.85 + .15)/(6. + d2)*.32; }
 if (uTunL.x > 0.) { vec3 q = vW - uTun.xyz; float cs = cos(uTun.w), sn = sin(uTun.w), along = abs(q.x*sn + q.z*cs), across = abs(q.x*cs - q.z*sn); if (along < uTunL.x && across < uTunL.y && q.y < uTunL.z) { float e = uTunL.x - along, k = mix(1., .055, smoothstep(-1., 8., e)); reflectedLight.indirectDiffuse *= k; reflectedLight.indirectSpecular *= k; } }`;
 let nextId = 0;
 /** Standard material with small GLSL hooks. key must be unique per hook set, so programs are shared correctly. */
@@ -47,7 +49,7 @@ export function mat(params = {}, h = {}) {
     let v = s.vertexShader, f = s.fragmentShader;
     v = put(v, 'common', shared + (h.vHead || '')); v = put(v, 'beginnormal_vertex', h.vNormal); v = put(v, 'begin_vertex', h.vPos);
     v = put(v, 'project_vertex', 'vW = cameraPosition + transpose(mat3(viewMatrix)) * mvPosition.xyz;' + (h.vEnd || ''));
-    f = put(f, 'common', shared + 'uniform vec4 uPop, uTun; uniform vec3 uPopCol, uTunL;\n' + FOG + '\n' + (h.fHead || '')); f = put(f, 'map_fragment', h.fColor); f = put(f, 'roughnessmap_fragment', h.fRough);
+    f = put(f, 'common', shared + 'uniform float uNight; uniform vec4 uLamp[6]; uniform vec4 uPop, uTun; uniform vec3 uPopCol, uTunL;\n' + FOG + '\n' + (h.fHead || '')); f = put(f, 'map_fragment', h.fColor); f = put(f, 'roughnessmap_fragment', h.fRough);
     f = put(f, 'normal_fragment_maps', h.fNormal); f = put(f, 'emissivemap_fragment', h.fGlow); f = put(f, 'lights_fragment_end', NEAR + (h.fLight || ''));
     f = put(f, 'tonemapping_fragment', 'gl_FragColor.rgb = withFog(gl_FragColor.rgb, vW);', true); // fog mixes in linear light
     if (h.key && (h.key === 'body' || h.key.startsWith('mc'))) { // shadows of trees race over a moving bike: smear them along the way it goes, as a camera would, or they flicker

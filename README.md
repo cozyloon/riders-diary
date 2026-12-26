@@ -1,6 +1,6 @@
 # Riders' Diary
 
-A motorcycle road trip in the Sri Lankan hill country, for phone and desktop browsers. Every model, texture and sound is made in code. This is stage 6 of 8: one motorcycle and its physics, two views with working mirrors, exhaust backfire, a lobby for two riders, and a connected map with a town, a beach, a jungle track and a lighthouse, where petrol runs out, tyres go flat, parcels earn money, the police check your papers, and you can get off, sit on a bench, wave and take photos for your ride diary.
+A motorcycle road trip in the Sri Lankan hill country, for phone and desktop browsers. Every model, texture and sound is made in code. This is stage 7 of 8: one motorcycle and its physics, two views with working mirrors, exhaust backfire, a lobby for two riders, and a connected map with a town, a beach, a jungle track and a lighthouse, where petrol runs out, tyres go flat, parcels earn money, the police check your papers, and you can get off, sit on a bench, wave and take photos for your ride diary. Night falls, and you eat, drink and sleep on the way.
 
 ## Run it
 
@@ -21,9 +21,10 @@ Then open the address it prints. Run the tests with `npm test` (Node 20 or newer
 | Gear down and up, clutch | Q and E, Shift | − and +, Clutch |
 | Wheelie, stoppie | Hold J, hold N | Hold Wheelie or Stoppie |
 | Headlight, indicators, horn | L, Z and X, H | Icons at the top |
-| Fill up, mend a tyre, carry a parcel, show papers, renew insurance, give petrol, ask for help | G when it is offered | The button that appears |
+| Fill up, mend a tyre, carry a parcel, show papers, renew insurance, give petrol, ask for help, eat, take a room | G when it is offered | The button that appears |
 | Get off, get on, get down | T | Get off / Get on button |
 | On foot: wave, sit down | Z, X | Wave, Sit |
+| Sitting down: rest here | T | Rest here button |
 | Photo mode | O | Camera icon, or the pause menu when upright |
 | Map | M | Tap the round map |
 | Wallet | C | Tap the money |
@@ -49,6 +50,16 @@ Photo mode gives you a free camera up to about 22 m from the rider: drag to look
 
 Pictures go into the ride diary with the place, the time, the distance ridden, the friends nearby and a note you can write. The diary holds 80 photos in this browser only: nothing is uploaded, and clearing the site's data removes them. Save to device keeps a copy.
 
+## Night and rest
+
+A day lasts 48 minutes of riding. The sun sets around half past six, the shops, stalls and street lamps light up, and the headlight reaches further in the dark. Alone, the trip goes on at the hour you left it. Settings can switch the time of day off, which keeps it at ten in the morning when you ride alone.
+
+- Food lasts about 40 minutes of riding, water 30 and sleep 36. A badge appears when one is low. Running out never changes how the bike handles: it only stops the tips for parcels and slows your walk.
+- Eat and drink at the food stalls. Each has its own dish.
+- Sleep in a guest house for Rs 800, breakfast included, or sit down anywhere (X, then T) and rest for nothing, which is less refreshing.
+- In the evening or at night, resting takes you to half past six in the morning; by day it takes three hours.
+- With friends, everybody shares one clock, and the hours only pass when every rider is resting. The screen names who is still up.
+
 ## Money and the police
 
 You start with Rs 2,500. Petrol is Rs 320 a litre, a puncture Rs 400 and 45 minutes of insurance Rs 1,500.
@@ -58,7 +69,7 @@ You start with Rs 2,500. Petrol is Rs 320 a litre, a puncture Rs 400 and 45 minu
 - Checkpoints: there are three. An officer waves you on or puts a hand up; stop before the line and show your papers. Riding past costs Rs 2,500, no insurance Rs 1,500 and backfiring nearby Rs 500.
 - Nobody gets stuck: debt stops at a limit, and petrol for a few kilometres and tyre repairs are given on credit.
 
-The wallet is kept in this browser. Practice rides cost nothing. Food and rooms can be bought when hunger and sleep arrive in stage 7.
+The wallet is kept in this browser. Practice rides cost nothing.
 
 ## Riding with a friend
 
@@ -78,6 +89,7 @@ It uses Supabase Realtime broadcast and presence with the publishable key in `js
 - `js/purse.js`, `police.js`, `cards.js`: money and parcels, checkpoints, and the postcards
 - `js/photo.js`, `snap.js`, `diary.js`: photo mode, its looks and limits, and the diary
 - `js/foot.js`, `gait.js`, `bench.js`: on foot, the wheel rescue, and where people can sit
+- `js/clock.js`, `body.js`, `lamps.js`: the time of day, hunger and sleep, and the lights at night
 - `js/map.js`: the small map and the whole one
 - `js/revs.js`: the rider playing with the throttle at a standstill
 - `js/backfire.js`, `flame.js`, `pop.js`: when the exhaust pops, how it looks and how it sounds
