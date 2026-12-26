@@ -57,7 +57,7 @@ export function makeMap(canvas) {
 }
 /** The whole map on a canvas of the given size in CSS pixels. On a wide screen it lies on its side: the way up the hill points right. */
 export function drawWhole(canvas, W, H, me, friends, target = null, bike = null) {
-  const dpr = Math.min(2, devicePixelRatio || 1), c = canvas.getContext('2d'), wide = W > H * 1.05, x0 = -170, x1 = 965, z0 = -510, z1 = at(LENGTH).z + 60; { const a = (z1 - z0) / (x1 - x0); if (wide) W = Math.min(W, H * a); else H = Math.min(H, W * a); } canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const dpr = Math.min(2, devicePixelRatio || 1), c = canvas.getContext('2d'), wide = W > H * 1.05, x0 = -170, x1 = 965, z0 = -510, z1 = at(LENGTH).z + 60; { const a = (z1 - z0) / (x1 - x0); if (wide) W = Math.min(W, H * a); else { H = Math.min(H, W * a); W = Math.min(W, H / a); } } canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   const k = wide ? Math.min(W / (z1 - z0), H / (x1 - x0)) : Math.min(W / (x1 - x0), H / (z1 - z0)), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, spot = (x, z) => (wide ? [W / 2 + (z - cz) * k, H / 2 - (x - cx) * k] : [W / 2 - (x - cx) * k, H / 2 - (z - cz) * k]);
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#8aa574'; c.fillRect(0, 0, W, H); c.save(); c.translate(W / 2, H / 2); if (wide) c.rotate(Math.PI / 2); c.scale(-k, -k); c.translate(-cx, -cz); ground(c, k, 4.5); c.restore();
   const small = Math.min(W, H) < 420, r = small ? 7 : 10; c.font = `600 ${small ? 11 : 13}px system-ui,sans-serif`; c.textBaseline = 'middle'; c.lineJoin = 'round';

@@ -134,5 +134,6 @@ It uses Supabase Realtime broadcast and presence with the publishable key in `js
 - `js/tunnel.js`: the road tunnel
 - `js/engine-worklet.js`, `audio.js`: sound
 - `js/quality.js`, `post.js`: graphics levels and picture effects
+- `img/`: the two loading pictures, wide and tall, both taken in the game
 
 Address options for testing: `?q=low|medium|high`, `?bot=1` (rides by itself), `?debug`.
