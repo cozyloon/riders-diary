@@ -81,7 +81,7 @@ export function makeGround(T, q, scene) {
   const lowAt = (x, z, s, d) => { const n = fbm(x * 0.02, z * 0.02, 3, 0, 60), wild = s > 2500 ? within(s, 4680, 5570, 40) : 0, cape = TR.capeAt(x, z); return [clamp(lerp(0.78, 0.1, wild) + (n - 0.5) * 0.8 - smooth(40, 110, d) * 0.3 * (1 - wild) - 0.62 * within(s, 3048, 3434, 8) * smooth(13, 8, d)), 0, cape * 0.55, -x]; };
   const landAt = (x, z, s, d) => { const w = TR.hillside(x, z); if (w >= 1) return hillAt(x, z, s > 2500 ? 588 : s, d); const l = lowAt(x, z, s, d); if (w <= 0) return l; const h = hillAt(x, z, s > 2500 ? spine(z, sp).s : s, d); return [lerp(l[0], h[0], w), h[1] * smooth(0.6, 0.95, w), lerp(l[2], h[2], w), h[3]]; };
   const dusty = (s, d) => 0.5 * within(s, 3048, 3434, 8) * smooth(13, 8, d); // trodden earth in front of the shops
-  const tiles = [];
+  const tiles = [], blocks = new Map(), BL = 4;
   for (let cz = 0; cz < TR.NZ - 1; cz += CS) for (let cx = 0; cx < TR.NX - 1; cx += CS) {
     const w = Math.min(CS, TR.NX - 1 - cx), h = Math.min(CS, TR.NZ - 1 - cz); let lo = 1e9; for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) lo = Math.min(lo, TR.roadD[(cz + j) * TR.NX + cx + i]);
     // nobody rides out there: a point every 10 m, where the heights in between were straight lines anyway
@@ -104,8 +104,14 @@ export function makeGround(T, q, scene) {
           const V = rim.map(([a, b]) => vi(i + a, j + b)); if (V.length === 4) { tri(V[0], V[1], V[3]); tri(V[3], V[1], V[2]); } else { const m = vi(i + 1, j + 1); V.forEach((p, n) => tri(m, p, V[(n + 1) % V.length])); }
         } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nor); g.setAttribute('aLand', aL); g.setAttribute('aRoad', aR); g.setIndex(new THREE.BufferAttribute(I.slice(0, k), 1)); return g; };
-    const m = new THREE.Mesh(shape(70), ground); m.receiveShadow = true; m.castShadow = lo < 45; grp.add(m); if (k4 === 1) tiles.push({ m, near: m.geometry, far: shape(14), x: TR.X0 + (cx + w / 2) * TR.STEP, z: TR.Z0 + (cz + h / 2) * TR.STEP });
+    const m = new THREE.Mesh(shape(70), ground); m.receiveShadow = true; m.castShadow = lo < 45; grp.add(m); const tl = { m, near: m.geometry, far: k4 === 1 ? shape(14) : m.geometry, x: TR.X0 + (cx + w / 2) * TR.STEP, z: TR.Z0 + (cz + h / 2) * TR.STEP }, id = (cx / CS / BL | 0) + ',' + (cz / CS / BL | 0); tiles.push(tl); if (!blocks.has(id)) blocks.set(id, []); blocks.get(id).push(tl);
   }
+  // Far away, a block of 4 x 4 tiles is one mesh: a hundred fewer draw calls for the phone's processor. Tiles keep every point on their rims, so blocks and tiles meet without cracks.
+  const lots = [...blocks.values()].map(list => {
+    let nv = 0, ni = 0; const maps = list.map(t => { const ix = t.far.index.array, to = new Int32Array(t.far.attributes.position.count).fill(-1); for (const v of ix) if (to[v] < 0) to[v] = nv++; ni += ix.length; return to; }), g = new THREE.BufferGeometry(), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let k = 0;
+    for (const [name, size] of [['position', 3], ['normal', 3], ['aLand', 4], ['aRoad', 4]]) { const A = new Float32Array(nv * size); list.forEach((t, n) => { const src = t.far.attributes[name].array, to = maps[n]; for (let v = 0; v < to.length; v++) if (to[v] >= 0) for (let c = 0; c < size; c++) A[to[v] * size + c] = src[v * size + c]; }); g.setAttribute(name, new THREE.BufferAttribute(A, size)); }
+    list.forEach((t, n) => { for (const v of t.far.index.array) I[k++] = maps[n][v]; }); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere(); const m = new THREE.Mesh(g, ground); m.receiveShadow = true; m.visible = false; grp.add(m); return { m, list };
+  });
 
   // ---- road ribbon, one row per metre, edges tucked under the terrain
   const LAT = [-6.9, -5.2, -4.2, -3.4, -2.9, -2.45, -2, -1.45, -0.9, -0.45, 0, 0.5, 1.2, 2, 2.7, 3.4, 4.2, 5.2, 6.9], W = LAT.length, seg = 60, o = {};
@@ -154,7 +160,7 @@ export function makeGround(T, q, scene) {
   for (let i = 0; i < fp.count; i++) { const x = fp.getX(i) - 80, z = fp.getZ(i) + 850; fp.setXYZ(i, x, farHeight(x, z), z); } far.computeVertexNormals();
   const farM = mat({ roughness: 1 }, { key: 'far', vHead: 'varying vec3 vNw;', vPos: 'vNw = normal;', fHead: 'varying vec3 vNw;', fColor: /* glsl */`{ vec4 a = texture2D(uNoise, vW.xz*.0009), b = texture2D(uNoise, vW.xz*.009); vec3 c = mix(vec3(.030,.055,.018), vec3(.105,.140,.045), a.g*.55 + b.r*.45); float fld = smoothstep(.50,.62,a.r)*smoothstep(.80,.93,vNw.y); c = mix(c, vec3(.13,.19,.055)*(.8 + .4*step(.5, fract(vW.y*.16 + b.g))), fld*.7); c = mix(c, vec3(.17,.155,.135), smoothstep(.70,.52, vNw.y + (b.g - .5)*.25)); diffuseColor.rgb = c*(.7 + b.b*.6); }` });
   const farMesh = new THREE.Mesh(far, farM); farMesh.frustumCulled = false; grp.add(farMesh); scene.add(grp); grp.updateMatrixWorld(true); grp.updateMatrixWorld = () => {}; // never moves
-  setTea(teaAt); return { group: grp, material: ground, /** Distant tiles use fewer triangles. */ update(x, z, R = 330) { for (const t of tiles) { const g = Math.max(Math.abs(t.x - x), Math.abs(t.z - z)) > R ? t.far : t.near; if (t.m.geometry !== g) t.m.geometry = g; } } };
+  setTea(teaAt); return { group: grp, material: ground, /** Distant tiles use fewer triangles. */ update(x, z, R = 330) { for (const b of lots) { let all = true; for (const t of b.list) { const far = Math.max(Math.abs(t.x - x), Math.abs(t.z - z)) > R; if (!far) all = false; const g = far ? t.far : t.near; if (t.m.geometry !== g) t.m.geometry = g; } if (b.m.visible !== all) { b.m.visible = all; for (const t of b.list) t.m.visible = !all; } } } };
 }
 /** Tea cover 0..1 at a point, from the grid filled while the ground is built. */
 const teaGrid = new Float32Array(TR.NX * TR.NZ);

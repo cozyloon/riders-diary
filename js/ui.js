@@ -4,6 +4,7 @@ import { rpm } from './physics.js';
 import { clamp } from './math.js';
 import { lobbyPages } from './lobby.js';
 import { diaryPage } from './diary.js';
+import { boardPage } from './board.js';
 import { rs, PRICE, placeOf, COVER } from './purse.js';
 import { CARDS } from './sites.js';
 import { placeAt, soft } from './needs.js';
@@ -71,7 +72,7 @@ export function makeUI(api) { // api: { start, practice, resume, menu, settings,
     },
     progress(f, t) { $('#load .bar i').style.width = f * 100 + '%'; if (t) $('#loadText').textContent = t; }, /** What is said while the rider lies down: null hides it. */ rest(a) { put('rest', a ? a.join('|') : '', v => { const r = $('#rest'); r.hidden = !v; document.body.classList.toggle('abed', Boolean(v)); if (v) { r.children[0].textContent = a[0]; r.children[1].textContent = a[1]; } }); }, loaded() { const l = $('#load'); l.style.opacity = 0; setTimeout(() => { l.hidden = true; }, 700); }, fade(v) { put('fade', v.toFixed(2), x => { $('#fade').style.opacity = x; }); },
   };
-  const L = lobbyPages({ el, btn, row, P, seg, body, api, open, ui }); const D = diaryPage({ el, btn, row, P, body, touchy: () => touchy }); Object.assign(pages, L.pages, { diary: D.page }); ui.lobby = L;
+  const L = lobbyPages({ el, btn, row, P, seg, body, api, open, ui }); const D = diaryPage({ el, btn, row, P, body, touchy: () => touchy }); Object.assign(pages, L.pages, { diary: D.page, board: boardPage({ el, btn, row, P, seg, body, api, still: e => e.isConnected && kind === 'board' }) }); ui.lobby = L;
   /** The small list of friends in a corner: [{ name, text, dim }] */
   ui.riders = rows => put('riders', JSON.stringify(rows), () => { $('#riders').replaceChildren(...rows.map(r => el('li', { className: r.dim ? 'dim' : '' }, el('b', { text: r.name }), el('span', { text: r.text })))); });
   ui.net = t => put('net', t, v => { $('#net').textContent = v; }); return ui;

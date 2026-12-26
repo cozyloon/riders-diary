@@ -25,6 +25,7 @@ export function makeProps(T, q, scene) {
   const wet = 'diffuseColor.rgb *= mix(1., .62, uWet);', surf = (t, key, o = {}, moss = '') => mat({ map: t.map, normalMap: t.nrm, vertexColors: true, roughness: 0.9, ...o }, { key: 'prop-' + key, fColor: moss + wet, fRough: 'roughnessFactor = mix(roughnessFactor, roughnessFactor*.45, uWet);' });
   const grime = '{ float g = smoothstep(.45,.8, texture2D(uNoise, vec2(vW.x + vW.z, vW.y*.35)*.13).r); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.60,.56,.46), g*.6); }';
   const MT = { plaster: surf(T.plaster, 'plaster', {}, grime), tiles: surf(T.tiles, 'tiles', { side: THREE.DoubleSide }), tin: surf(T.tin, 'tin', { side: THREE.DoubleSide, metalness: 0.25, roughness: 0.6 }), stone: surf(T.stone, 'stone', { side: THREE.DoubleSide }, grime), wood: surf(T.bark, 'wood'), paint: mat({ vertexColors: true, roughness: 0.55 }, { key: 'prop-paint', fColor: grime + wet }), glass: mat({ vertexColors: true, roughness: 0.12, metalness: 0.3, envMapIntensity: 2 }, { key: 'prop-glass', fGlow: 'if (uNight > .01) { float lit = texture2D(uNoise, vW.xz*.017).r; float room = .45 + .55*texture2D(uNoise, vW.xy*vec2(.23,.31) + vW.zy*vec2(.23,.31)).g; totalEmissiveRadiance += vec3(1., .54, .2)*uNight*room*(.07 + .42*smoothstep(.40, .52, lit))*(1. - .8*smoothstep(.1, .3, diffuseColor.r)); }' }), cabin: mat({ vertexColors: true, roughness: 0.12, metalness: 0.3, envMapIntensity: 2 }, { key: 'prop-cabin' }), ...Object.fromEntries([['sign', SIGNS], ['sign2', SIGNS2], ['sign3', SIGNS3]].map(([n, list]) => [n, mat({ map: textSheet(list), roughness: 0.7, vertexColors: true }, { key: 'prop-sign' })])) };
+  const BIG = new Set(['plaster', 'tiles', 'tin', 'stone']), small = []; // posts, signs and window panes are left out far away; walls and roofs stay
   const chunks = new Map(); // merged by material and 160 m stretch of road, so off-screen groups are culled
   const kit = s => { const id = Math.floor(s / 160); let k = chunks.get(id); if (!k) chunks.set(id, k = Object.fromEntries(Object.keys(MT).map(n => [n, new Mesh3()]))); return k; };
   /** Build in local space (x = to the rider's left, z = along the road) and drop it at (s, lateral). */
@@ -88,7 +89,7 @@ export function makeProps(T, q, scene) {
 
   // fallen branches
   LOGS.forEach((l, i) => site(l.s, l.lat, k => { k.wood.paint(0.8, 0.72, 0.6); const H = l.half; k.wood.tube([[-H, 0.12, 0.05, 0.1], [-H * 0.4, 0.15, -0.05, 0.12], [H * 0.3, 0.14, 0.04, 0.115], [H, 0.11, -0.03, 0.085]], 9, { uv: [2, 0.6], cap: true }); k.wood.tube([[H * 0.3, 0.2, 0, 0.045], [H * 0.55, 0.36, 0.25, 0.03], [H * 0.62, 0.42, 0.5, 0.012]], 6); k.wood.tube([[-H * 0.3, 0.2, 0, 0.04], [-H * 0.45, 0.32, -0.3, 0.02]], 6); }, { y: TR.roadY(l.s, l.lat) }));
-  for (const [id, k] of chunks) for (const n in k) if (k[n].size) { const m = new THREE.Mesh(k[n].build(), MT[n]); m.castShadow = m.receiveShadow = true; m.geometry.computeBoundingSphere(); grp.add(m); }
+  for (const [id, k] of chunks) for (const n in k) if (k[n].size) { const m = new THREE.Mesh(k[n].build(), MT[n]); m.castShadow = m.receiveShadow = true; m.geometry.computeBoundingSphere(); grp.add(m); if (!BIG.has(n)) small.push([m, m.geometry.boundingSphere]); }
 
   makeTunnels(grp, MT.stone, surf(T.grass, 'turf', { side: THREE.DoubleSide }));
 
@@ -106,7 +107,8 @@ export function makeProps(T, q, scene) {
 
   const o = {}, cards = makeCards(scene, MT.wood), lights = [];
   return { group: grp, houses: HOUSES, cards, poles, /** traffic on the road now, for its lights */ lights,
-    update(dt, time, ride) {
+    update(dt, time, ride, far = 420) {
+      for (const [m, s] of small) m.visible = Math.hypot(s.center.x - ride.here.x, s.center.z - ride.here.z) - s.radius < far;
       cards.update(time, ride.needs.purse);
       for (const m of tuks) m.used = false; lights.length = 0; ride.traffic.tuks.forEach(t => { const m = tuks[t.hue]; if (m.used && Math.abs(t.s - ride.here.s) >= 260) return; if (Math.abs(t.s - ride.here.s) < 260) m.used = true; m.g.visible = Math.abs(t.s - ride.here.s) < 260; if (!m.g.visible) return; place(t.s, t.lat, o); m.g.position.set(o.x, TR.roadY(t.s, t.lat) + Math.sin(time * 31) * 0.004, o.z); m.g.rotation.set(-Math.atan(o.grade) * t.dir, o.h + (t.dir < 0 ? Math.PI : 0), 0, 'YXZ'); { const y = m.g.rotation.y; lights.push({ x: o.x, y: m.g.position.y, z: o.z, h: y, front: t.bus ? 4.27 : 1.38, back: t.bus ? 4.27 : 1.42, high: t.bus ? 0.88 : 0.82, low: t.bus ? 1.05 : 0.67, wide: t.bus ? [0.8, 0.92] : [0.26, 0.48], lamp: true, tail: true }); } m.spin += Math.abs(t.cur) / m.r * dt; for (const w of m.wheels) w.rotation.x = m.spin; });
     } };

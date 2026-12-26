@@ -9,7 +9,7 @@ export function makeMirrors(renderer, bike, q) {
   const cam = new THREE.PerspectiveCamera(25, 1.6, 0.2, 700), rts = [0, 1].map(() => { const r = new THREE.WebGLRenderTarget(16, 10, { type: THREE.HalfFloatType, samples: 0 }); r.texture.wrapS = THREE.RepeatWrapping; r.texture.repeat.x = -1; r.texture.offset.x = 1; return r; }), aim = [[0, 0], [0, 0]], base = [];
   const glass = rts.map(r => new THREE.MeshBasicMaterial({ map: r.texture, color: 0xdfe6e8 })), chrome = bike.mirrors.map(m => m.face.material); let turn = 0, tick = 0, on = false, fresh = 0;
   // resting aim: straight back, slightly out and down, for a rider sitting upright
-  bike.mirrors.forEach((m, i) => { const x = i ? -1 : 1; m.tl.rotation.order = 'YXZ'; D.copy(m.rest).sub(E.fromArray(EYE)).normalize(); N.set(x * 0.13, -0.035, -1).normalize().sub(D).normalize(); base.push([Math.atan2(-N.x, -N.z), Math.asin(clamp(N.y, -1, 1))]); });
+  bike.mirrors.forEach((m, i) => { const x = i ? -1 : 1; m.tl.rotation.order = 'YXZ'; D.copy(m.rest).sub(E.fromArray(bike.eye || EYE)).normalize(); N.set(x * (bike.mirrorOut || 0.13), -0.035, -1).normalize().sub(D).normalize(); base.push([Math.atan2(-N.x, -N.z), Math.asin(clamp(N.y, -1, 1))]); });
   const place = i => { const m = bike.mirrors[i]; m.tl.rotation.set(base[i][1] + aim[i][1], base[i][0] + aim[i][0], 0); };
   const size = Q => { q = Q; const [w, h] = Q.mirror; rts.forEach(r => r.setSize(w, h)); cam.far = Q.mirrorFar; cam.aspect = w / h; cam.updateProjectionMatrix(); fresh = 2; }; size(q); place(0); place(1);
   // the same pictures drawn flat on the screen, for upright phones where the real mirrors are out of view
@@ -31,12 +31,12 @@ export function makeMirrors(renderer, bike, q) {
     /** Draw at most one mirror. Call after the scene's matrices are up to date, before the main picture. */
     render(scene, hide, reveal) {
       if (!on && !inset) return false; if (fresh > 0) fresh--; else if (++tick % q.mirrorEvery) return false; const i = turn = 1 - turn, m = bike.mirrors[i]; m.face.updateWorldMatrix(true, false); const w = m.face.matrixWorld; M.setFromMatrixPosition(w); N.set(0, 0, -1).transformDirection(w); UP.set(0, 1, 0).transformDirection(w);
-      E.fromArray(EYE).applyMatrix4(bike.root.matrixWorld); D.copy(M).sub(E).normalize(); D.addScaledVector(N, -2 * D.dot(N)).normalize(); // reflected line of sight
+      E.fromArray(bike.eye || EYE).applyMatrix4(bike.root.matrixWorld); D.copy(M).sub(E).normalize(); D.addScaledVector(N, -2 * D.dot(N)).normalize(); // reflected line of sight
       Z.copy(D).negate(); X.crossVectors(UP, Z).normalize(); UP.crossVectors(Z, X); cam.quaternion.setFromRotationMatrix(m4.makeBasis(X, UP, Z)); cam.position.copy(M).addScaledVector(D, 0.03); cam.updateMatrixWorld(); q0.copy(cam.quaternion);
       const au = scene.matrixWorldAutoUpdate, sh = renderer.shadowMap.autoUpdate; scene.matrixWorldAutoUpdate = false; renderer.shadowMap.autoUpdate = false; hide(); renderer.setRenderTarget(rts[i]); renderer.render(scene, cam); renderer.setRenderTarget(null); reveal(); scene.matrixWorldAutoUpdate = au; renderer.shadowMap.autoUpdate = sh; api.last = i; return true;
     },
     overlay(exposure) { if (!inset) return; for (const p of panes) p.material.uniforms.ex.value = exposure; const ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(null); renderer.render(hud, hc); renderer.autoClear = ac; },
-    prime() { fresh = 2; },
+    prime() { fresh = 2; }, free() { for (const r of rts) r.dispose(); for (const g of glass) g.dispose(); for (const p of panes) { p.geometry.dispose(); p.material.dispose(); } },
   };
   return api;
 }

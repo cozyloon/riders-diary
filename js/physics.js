@@ -3,7 +3,7 @@
 import { clamp, lerp, damp, smooth, wrapPi } from './math.js';
 import { at, place, project, roadOf } from './route.js';
 import { ground, hit, touch, clear, EDGE } from './world.js';
-import { torqueAt, RIDER_MASS, ROLL } from './bikes.js';
+import { torqueAt, RIDER_MASS, revs, ROLL } from './bikes.js';
 
 export const DT = 1 / 60, G = 9.81, CRASH_TIME = 3.1;
 const SUB = 4, dt = DT / SUB, RHO = 1.12, KIN = 0.84, RPM = 60 / (2 * Math.PI);
@@ -30,7 +30,7 @@ export function standAt(b, x, z, h) {
 }
 /** Stand it on the road, facing up the route (1) or back down (-1). */
 export function stand(b, s, lat = -1.3, way = 1) { const r = roadOf(s); place(clamp(s, r.i ? r.from : 2, r.i ? r.to : r.to + 4), lat, p); standAt(b, p.x, p.z, wrapPi(p.h + (way < 0 ? Math.PI : 0))); }
-const say = (b, type, data) => b.events.push({ type, ...data });
+const S0 = b => b.spec.idle + 650, say = (b, type, data) => b.events.push({ type, ...data });
 export const rpm = b => b.we * RPM;
 export const ratio = b => (b.gear ? b.spec.gears[b.gear - 1] : 0);
 
@@ -48,7 +48,7 @@ function controls(b, inp, env) {
   if (press('start') && !b.running && b.crank <= 0) {
     if (!b.key) say(b, 'refuse', { why: 'key' }); else if (b.kill) say(b, 'refuse', { why: 'kill' }); else if (b.fuel <= 0) say(b, 'refuse', { why: 'fuel' }); else if (manualClutch && b.gear && !(inp.clutch > 0.6)) say(b, 'refuse', { why: 'clutch' }); else { b.crank = 0.001; if (!manualClutch) b.gear = 0; say(b, 'crank'); }
   }
-  if (b.crank > 0) { b.crank += DT; b.we = damp(b.we, (260 + 60 * Math.sin(b.time * 34)) / RPM, 9, DT); if (b.crank > 0.75) { b.crank = 0; b.running = true; b.we = 2100 / RPM; b.stall = false; say(b, 'fire'); } }
+  if (b.crank > 0) { b.crank += DT; b.we = damp(b.we, (260 + 60 * Math.sin(b.time * 34)) / RPM, 9, DT); if (b.crank > 0.75) { b.crank = 0; b.running = true; b.we = S0(b) / RPM; b.stall = false; say(b, 'fire'); } }
   if (press('light')) { b.light = (b.light + 1) % 3; say(b, 'switch'); }
   if (press('left')) { b.ind = b.ind === -1 ? 0 : -1; b.indT = 0; b.indH = b.h; say(b, 'switch'); } if (press('right')) { b.ind = b.ind === 1 ? 0 : 1; b.indT = 0; b.indH = b.h; say(b, 'switch'); }
   if (b.ind) { b.indT += DT; const turned = wrapPi(b.indH - b.h) * b.ind; if ((turned > 0.9 && Math.abs(b.lean) < 0.12) || b.indT > 40) b.ind = 0; }
@@ -151,15 +151,15 @@ function dodge(b, inp, v, most) {
 }
 
 function gearbox(b, inp, env) {
-  const S = b.spec, auto = env.gearbox === 'auto' || !env.gearbox, own = env.gearbox === 'clutch', v = Math.abs(b.v), n = rpm(b); b.sinceShift += DT; b.cut = Math.max(0, b.cut - DT);
+  const S = b.spec, auto = env.gearbox === 'auto' || !env.gearbox, own = env.gearbox === 'clutch', v = Math.abs(b.v), n = rpm(b), q = revs(S); b.sinceShift += DT; b.cut = Math.max(0, b.cut - DT);
   if (b.shift > 0) { b.shift += DT; if (b.shift > 0.07 && b.shiftTo >= 0) { const from = b.gear; b.gear = b.shiftTo; b.shiftTo = -1; b.locked = false; b.sinceShift = 0; say(b, 'shift', { from, to: b.gear, rpm: n, thr: inp.throttle || 0 }); if (from > b.gear && b.gear && b.running) b.we = Math.max(b.we, Math.min(v / S.rR * S.gears[b.gear - 1], S.redline / RPM) * 0.96); } if (b.shift > 0.15) b.shift = 0; } // a blip matches revs on the way down
   else if (auto && b.running && !b.air) {
-    const top = S.gears.length, th = inp.throttle || 0, up = lerp(4300, S.redline - 250, th ** 1.2), dn = lerp(2500, 5300, th), low = b.gear > 1 ? n * S.gears[b.gear - 2] / S.gears[b.gear - 1] : 0;
+    const top = S.gears.length, th = inp.throttle || 0, up = lerp(4300 * q, S.redline - 250 * q, th ** 1.2), dn = lerp(2500 * q, 5300 * q, th), low = b.gear > 1 ? n * S.gears[b.gear - 2] / S.gears[b.gear - 1] : 0;
     if (b.gear === 0) { if (th > 0.04) change(b, 1); } else if (v < 0.4 && th < 0.02 && b.sinceShift > 1.2 && !inp.steer) { if (b.gear > 1) { b.gear = 1; } else if (b.stopped > 0.98 && b.sinceShift > 1.5) change(b, 0); }
     else if (b.locked && n > up && b.gear < top && b.sinceShift > 0.45 && Math.abs(b.spinR) < 2) change(b, b.gear + 1); else if (b.gear > 1 && n < dn && low < S.redline * 0.88 && b.sinceShift > 0.35) change(b, b.gear - 1);
   }
   // clutch: how firmly the plates are pressed, 0..1
-  let c; if (own) c = 1 - smooth(0.12, 0.88, inp.clutch || 0); else { const grab = smooth(1650 + 1300 * b.thr, 3500 + 2300 * b.thr, n); c = b.locked ? (n < 1500 ? 0 : 1) : v / S.rR * (ratio(b) || 1) * RPM > 2300 ? 1 : grab * 0.85; if (b.v < -0.05) c = 0; }
+  let c; if (own) c = 1 - smooth(0.12, 0.88, inp.clutch || 0); else { const grab = smooth((1650 + 1300 * b.thr) * q, (3500 + 2300 * b.thr) * q, n); c = b.locked ? (n < 1500 ? 0 : 1) : v / S.rR * (ratio(b) || 1) * RPM > 2300 * q ? 1 : grab * 0.85; if (b.v < -0.05) c = 0; }
   if (b.shift > 0) c = 0; else if (b.sinceShift < 0.16 && !own) c = Math.min(c, b.sinceShift / 0.16); b.clutch = b.gear ? c : 0;
 }
 
