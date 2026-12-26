@@ -1,7 +1,7 @@
 // The motorcycle. Fixed 60 Hz ticks, each split into four smaller steps for the springs and the drivetrain.
 // Knows nothing about rendering. Two sprung wheels, engine, clutch, gearbox, and a grip budget shared by driving, braking and turning.
 import { clamp, lerp, damp, smooth, wrapPi } from './math.js';
-import { at, place, project, LENGTH } from './route.js';
+import { at, place, project, roadOf } from './route.js';
 import { ground, hit, touch, clear, EDGE } from './world.js';
 import { torqueAt, RIDER_MASS, ROLL } from './bikes.js';
 
@@ -17,6 +17,7 @@ export function makeBike(spec, s = 6, lat = -1.3) {
     light: 1, ind: 0, indT: 0, indH: 0, brakeOn: false, wash: 0, back: 0, stopped: 1,
     surf: 'tar', wet: 0, s, lat, d: 0, crash: 0, crashV: 0, crashSide: 1, crashF: 0, crashL: 0, crashKind: '', crashSpin: 0, grace: 0, time: 0, odo: 0, spots: [], spotT: 0, events: [], bumpT: 0,
     rearT: 0.5, loadT: 1, gripT: 1, trick: 0, trickV: 0, trickKind: 0, trickM: 0, trickS: 0, revIn: 0, hold: 0, turning: 0, held: {},
+    fuel: spec.tank, airF: 1, airR: 1, leakF: 0, leakR: 0, push: 0, // litres; tyre pressure 0..1 and how fast it is falling; push = being walked along
   };
   stand(b, s, lat, 1); return b;
 }
@@ -28,7 +29,7 @@ export function standAt(b, x, z, h) {
   for (const k of ['vy', 'v', 'slip', 'pitchV', 'lean', 'leanV', 'steer', 'kappa', 'low', 'cF', 'cR', 'spinF', 'spinR', 'airT', 'crash', 'wash', 'back', 'thr', 'cut', 'shift', 'fx', 'acc', 'bumpT']) b[k] = 0; b.rearT = 0.5; b.loadT = 1; b.trick = b.trickV = b.trickKind = b.trickM = b.trickS = 0; b.air = false; b.locked = false; b.clutch = 0; b.stopped = 1;
 }
 /** Stand it on the road, facing up the route (1) or back down (-1). */
-export function stand(b, s, lat = -1.3, way = 1) { place(clamp(s, 2, LENGTH - 4), lat, p); standAt(b, p.x, p.z, wrapPi(p.h + (way < 0 ? Math.PI : 0))); }
+export function stand(b, s, lat = -1.3, way = 1) { const r = roadOf(s); place(clamp(s, r.i ? r.from : 2, r.i ? r.to : r.to + 4), lat, p); standAt(b, p.x, p.z, wrapPi(p.h + (way < 0 ? Math.PI : 0))); }
 const say = (b, type, data) => b.events.push({ type, ...data });
 export const rpm = b => b.we * RPM;
 export const ratio = b => (b.gear ? b.spec.gears[b.gear - 1] : 0);
@@ -45,7 +46,7 @@ function controls(b, inp, env) {
   if (press('kill')) { b.kill = !b.kill; say(b, 'kill', { on: b.kill }); if (b.kill && b.running) stop(b, 'kill'); }
   const auto = env.gearbox === 'auto', manualClutch = env.gearbox === 'clutch';
   if (press('start') && !b.running && b.crank <= 0) {
-    if (!b.key) say(b, 'refuse', { why: 'key' }); else if (b.kill) say(b, 'refuse', { why: 'kill' }); else if (manualClutch && b.gear && !(inp.clutch > 0.6)) say(b, 'refuse', { why: 'clutch' }); else { b.crank = 0.001; if (!manualClutch) b.gear = 0; say(b, 'crank'); }
+    if (!b.key) say(b, 'refuse', { why: 'key' }); else if (b.kill) say(b, 'refuse', { why: 'kill' }); else if (b.fuel <= 0) say(b, 'refuse', { why: 'fuel' }); else if (manualClutch && b.gear && !(inp.clutch > 0.6)) say(b, 'refuse', { why: 'clutch' }); else { b.crank = 0.001; if (!manualClutch) b.gear = 0; say(b, 'crank'); }
   }
   if (b.crank > 0) { b.crank += DT; b.we = damp(b.we, (260 + 60 * Math.sin(b.time * 34)) / RPM, 9, DT); if (b.crank > 0.75) { b.crank = 0; b.running = true; b.we = 2100 / RPM; b.stall = false; say(b, 'fire'); } }
   if (press('light')) { b.light = (b.light + 1) % 3; say(b, 'switch'); }
@@ -61,12 +62,13 @@ function controls(b, inp, env) {
 function change(b, to) { if (to && to < b.gear && Math.abs(b.v) / b.spec.rR * b.spec.gears[to - 1] * RPM > b.spec.limit * 1.04) return say(b, 'refuse', { why: 'fast' }); b.shiftTo = to; b.shift = 0.001; }
 function stop(b, why) { b.running = false; b.stall = why === 'stall'; say(b, 'engineOff', { why, rpm: rpm(b) }); }
 
+const p2 = {}; const SIDE = 4; // metres a second across the road, at most, with help
 /** One tick. inp = { throttle 0..1, front, rear, clutch 0..1, steer -1..1 (+ = right), and switches }. env = { wet, help 0..1, assist 0..1, gearbox }. help never steers; only assist does, and it is off unless chosen. */
 export function step(b, inp, env) {
   const S = b.spec; b.time += DT; b.grace = Math.max(0, b.grace - DT); b.bumpT = Math.max(0, b.bumpT - DT); b.wet = env.wet || 0;
   if (b.crash > 0) return crashStep(b, env);
   controls(b, inp, env);
-  const help = env.help ?? 0.6, assist = env.assist || 0, sure = Math.min(1, help / 0.6), v = Math.abs(b.v), M = S.mass + RIDER_MASS, mu = lerp(S.grip[b.surf], S.grip[b.surf + 'Wet'], clamp(b.wet));
+  const help = env.help ?? 0.6, assist = env.assist || 0, sure = Math.min(1, help / 0.6), v = Math.abs(b.v), M = S.mass + RIDER_MASS, tyres = lerp(0.6, 1, smooth(0, 0.7, Math.min(b.airF, b.airR))), mu = lerp(S.grip[b.surf], S.grip[b.surf + 'Wet'], clamp(b.wet)) * tyres;
 
   // ---- hands: throttle rolls on and off, the clutch lever, and the automatic box when it is chosen
   let front = inp.front || 0, rear = inp.rear || 0; const nose = !!inp.stoppie && !b.air && (v > 5 || b.trick < -0.04) && v > 0.8, wheelie = !!inp.wheelie && !nose && b.running && front < 0.1;
@@ -78,10 +80,19 @@ export function step(b, inp, env) {
   at(b.s, p); const way = Math.cos(wrapPi(b.h - p.h)) >= 0 ? 1 : -1, rel = wrapPi(b.m - (way > 0 ? p.h : p.h + Math.PI)), onRoad = smooth(4.4, 2.7, Math.abs(b.lat)) * smooth(0.6, 0.25, Math.abs(rel));
   const most = help > 0 ? Math.min(10, mu * G * lerp(1, 1.08, sure)) : Math.min(10, mu * G * 1.12), kMech = 1 / 2.4, kAsk = Math.min(kMech, sure ? 1.05 / Math.max(v, 1.2) : 9, most / (v * v + 6 * Math.min(1, most / 10)));
   const follow = assist && !b.air ? (-p.k * way * assist + clamp(rel * 0.12, -0.02, 0.02) * assist * (1 - Math.abs(inp.steer))) * onRoad * smooth(1.5, 5, v) + dodge(b, inp, v, most) * assist : 0;
-  const k = clamp(inp.steer * kAsk + follow, -kMech, kMech) * (b.v < 0 ? -1 : 1), kLim = Math.min(Math.tan(S.maxLean) * G, most * 1.02) / (v * v + 0.01) * (1 - Math.min(0.5, Math.abs(b.trick))), kw = clamp(k, -kLim, kLim);
+  // help: when the rider lets go of the steering on the road, the bike straightens up along it. It only finishes a turn; it does not follow bends or steer while a key is held.
+  if (Math.abs(inp.steer) > 0.12) b.settle = 1.8; else b.settle = Math.max(0, (b.settle || 0) - DT); const free = 1 - smooth(0.04, 0.3, Math.abs(inp.steer)), calm = b.settle && !b.air && !assist ? clamp(rel * 1.9 / Math.max(v, 5), -1.8 / (v * v + 1), 1.8 / (v * v + 1)) * free * smooth(0, 0.35, b.settle) * smooth(0.3, 0.17, Math.abs(rel)) * onRoad * smooth(6, 12, v) * sure : 0;
+  // help, above about 50 km/h: a held key takes the bend it is steered into and moves the bike steadily across the road, more slowly in bends and near the edge, instead of turning it off the side. Without a key it does nothing.
+  const sd = Math.sign(inp.steer), much = Math.abs(inp.steer), fastH = smooth(8, 13, v) * onRoad * sure; let ask = inp.steer * kAsk;
+  if (much && fastH) {
+    const bend = Math.max(0, -at(b.s + way * v * 0.25, p2).k * way * sd), here = Math.max(0, -p.k * way * sd), side = SIDE * lerp(1, 0.45, smooth(0.002, 0.01, bend)) * lerp(1, 0.05, smooth(-0.2, 1.7, b.lat * way * sd)), most0 = Math.asin(Math.min(0.9, side / v)), out = -rel * sd, full = smooth(most0 * 0.3, most0, out);
+    const free0 = Math.min(kAsk, much * Math.min(kAsk, 4 / (v * v)) + bend * Math.min(1, much * 2)), kept = clamp(here - Math.max(0, out - most0) * 1.6 / v, -1.5 / (v * v), much * kAsk); ask = lerp(ask, sd * lerp(free0, kept, full), fastH);
+  }
+  const k = clamp(ask + follow + calm, -kMech, kMech) * (b.v < 0 ? -1 : 1), kLim = Math.min(Math.tan(S.maxLean) * G, most * 1.02) / (v * v + 0.01) * (1 - Math.min(0.5, Math.abs(b.trick))), kw = clamp(k, -kLim, kLim);
   const target = Math.atan(v * v * kw / G) * smooth(1, 4, v), up = target * b.lean <= 0 || Math.abs(target) < Math.abs(b.lean) * 0.6, // standing it up is quicker than laying it down
-     rate = S.flick * (1 + 0.35 * sure) * lerp(1, 0.62, smooth(10, 36, v)), want = b.air && b.airT > 0.22 ? 0 : clamp((target - b.lean) * rate * (up ? 1.25 : 1), -3.4 - sure * (up ? 3 : 1), 3.4 + sure * (up ? 3 : 1));
-  b.leanV = damp(b.leanV, want, b.air && b.airT > 0.22 ? 1.2 : 16, DT); b.lean = clamp(b.lean + b.leanV * DT, -1.35, 1.35);
+     fast = smooth(8, 26, v), rate = S.flick * (1 + 0.35 * sure) * lerp(1, 0.62, fast) * (up ? lerp(1.25, 1.1, fast) : 1), quick = 3.4 + sure * (up ? lerp(3, 0.6, fast) : lerp(1, 0, fast)), want = b.air && b.airT > 0.22 ? 0 : clamp((target - b.lean) * rate, -quick, quick);
+  // damped firmly enough that the bike stops upright instead of rocking over to the other side
+  b.leanV = damp(b.leanV, want, b.air && b.airT > 0.22 ? 1.2 : Math.max(16, rate * 3.6), DT); b.lean = clamp(b.lean + b.leanV * DT, -1.35, 1.35);
   b.low = damp(b.low, kw, up ? 15 : lerp(9, 5, smooth(2, 8, v)), DT); b.kappa = lerp(b.low, G * Math.tan(clamp(b.lean, -1.2, 1.2)) / Math.max(v * v, 1), smooth(3, 7, v));
   b.steer = damp(b.steer, clamp(Math.atan(b.kappa * (S.lf + S.lr)) - b.slip * 0.95 - b.leanV * 0.035 * smooth(4, 12, v), -0.62, 0.62), 20, DT);
 
@@ -96,8 +107,12 @@ export function step(b, inp, env) {
   if (Math.abs(inp.steer) > 0.2) b.lastSide = Math.sign(inp.steer);
   if (help && !b.air && v < 1.6 && Math.abs(b.lat) > 4.5 && (b.thr > 0.1 || backing)) { const turn = Math.abs(inp.steer) > 0.2 ? inp.steer : slope(b) > 0.4 && v < 0.6 ? (b.lastSide || 1) * 0.8 : 0; b.m -= turn * 1.1 * (backing ? -1 : 1) * smooth(1.6, 0.8, v) * DT; b.h = b.m - b.slip; }
 
+  // a flat tyre squirms, more the faster it goes
+  if (tyres < 1 && !b.air) { const w = (1 - tyres) * 2.5 * smooth(5, 16, v) * Math.sin(b.time * 8.3) * 0.0042; b.m += w; b.h = b.m - b.slip; }
   const v0 = b.v; for (let i = 0; i < SUB && !b.crash; i++) sub(b, S, M, mu, front, rear, help, backing); if (b.crash) return;
-  b.acc = damp(b.acc, (b.v - v0) / DT, 10, DT); b.stopped = damp(b.stopped, Math.abs(b.v) < 1.1 ? 1 : 0, 7, DT); b.odo += Math.abs(b.v) * DT; b.fx = b.acc;
+  // engine off and the throttle hand forward: walk the bike along with both feet
+  const walk = !b.running && !b.crank && !b.air && !backing && (inp.throttle || 0) > 0.1 && b.v < 1.7 && b.v >= 0; b.push = damp(b.push, walk || (backing && b.v < -0.1) ? 1 : 0, 7, DT); if (walk) { b.gear = 0; const top = 1.5 * (1 - 0.7 * smooth(0.05, 0.16, slope(b))); if (b.v < top) b.v = Math.min(top, v0 + 1.4 * DT); }
+  b.acc = damp(b.acc, (b.v - v0) / DT, 10, DT); b.stopped = damp(b.stopped, Math.abs(b.v) < 1.1 || backing || (walk && b.v < 1.7) ? 1 : 0, 7, DT); b.odo += Math.abs(b.v) * DT; b.fx = b.acc;
 
   // ---- falls
   const relPitch = b.pitch - slope(b), held = help && Math.abs(b.trick) > 0.02; if (!held && !b.air && relPitch > (help && v < 4 ? 1.6 : 1.05)) return void crash(b, 'loop'); if (!held && !b.air && relPitch < -0.95) return void crash(b, 'stoppie');
@@ -106,7 +121,7 @@ export function step(b, inp, env) {
   if (b.x < EDGE.x0 || b.x > EDGE.x1 || b.z < EDGE.z0 || b.z > EDGE.z1) { say(b, 'edge'); return rescue(b); }
 
   // ---- remember good places to come back to
-  b.spotT += DT; if (b.spotT > 0.4 && !b.air && v > 1 && Math.abs(b.lean) < 0.5 && Math.abs(slope(b)) < 0.42 && b.surf !== 'mud' && b.surf !== 'bush' && b.wash === 0) { const l = b.spots[b.spots.length - 1]; if ((!l || Math.hypot(l.x - b.x, l.z - b.z) > 7) && clear(b.x, b.z, 1.1)) { b.spots.push({ x: b.x, z: b.z, h: b.h }); if (b.spots.length > 12) b.spots.shift(); b.spotT = 0; } }
+  b.spotT += DT; if (b.spotT > 0.4 && !b.air && !gR.water && !gF.water && v > 1 && Math.abs(b.lean) < 0.5 && Math.abs(slope(b)) < 0.42 && b.surf !== 'mud' && b.surf !== 'bush' && b.wash === 0) { const l = b.spots[b.spots.length - 1]; if ((!l || Math.hypot(l.x - b.x, l.z - b.z) > 7) && clear(b.x, b.z, 1.1)) { b.spots.push({ x: b.x, z: b.z, h: b.h }); if (b.spots.length > 12) b.spots.shift(); b.spotT = 0; } }
 }
 /** Wheelies and stoppies. b.trick is the angle the rider is holding above (+) or below (-) the ground line; it always moves smoothly.
  *  With help the rider balances it for as long as the button is held. Without help a wheelie keeps rising: let go or touch the rear brake in time. */
@@ -150,7 +165,7 @@ function tyre(want, cap, spin, inertia, v) {
 
 function sub(b, S, M, mu, front, rear, help, backing) {
   const sh = Math.sin(b.h), ch = Math.cos(b.h), L = S.lf + S.lr, sp = Math.sin(b.pitch), cp = Math.cos(b.pitch);
-  ground(b.x + sh * S.lf, b.z + ch * S.lf, gF, b.s); ground(b.x - sh * S.lr, b.z - ch * S.lr, gR, b.s);
+  ground(b.x + sh * S.lf, b.z + ch * S.lf, gF); ground(b.x - sh * S.lr, b.z - ch * S.lr, gR); if (b.running && b.fuel <= 0) stop(b, 'fuel');
   if (gF.y - (b.y + sp * S.lf) > 0.62 && b.v > 2.5) return void crash(b, 'edge'); // rode into a bank too steep to climb
 
   // ---- springs. Compression is measured from the resting position; each wheel leaves the ground at full droop.
@@ -173,14 +188,14 @@ function sub(b, S, M, mu, front, rear, help, backing) {
 
   // ---- tyres: turning uses up grip first, driving and braking share the rest
   const turn = M * b.v * b.v * Math.abs(b.kappa), capF = mu * nF, capR = mu * nR, uF = capF > 1 ? clamp(turn * S.lr / L / capF * mu / b.gripT, 0, 1.5) : 0, uR = capR > 1 ? clamp(turn * S.lf / L / capR * mu / b.gripT, 0, 1.5) : 0, room = u => Math.sqrt(Math.max(0.06, 1 - u * u));
-  const rolling = b.v > 0.02 ? 1 : 0, bF = front * S.brakeF, bR = rear * S.brakeR; let fF = 0, fR = 0;
+  const rolling = b.v > 0.02 ? 1 : 0, safe = b.hold * (b.skid ? 0.6 : 1), bF = lerp(front * S.brakeF, Math.min(front * S.brakeF, capF * room(uF) * 0.93), b.hold), bR = lerp(rear * S.brakeR, Math.min(rear * S.brakeR, Math.max(0, capR * room(uR) * 0.93 + Math.min(0, force))) * (b.spinR < -0.3 ? 0 : 1), safe); let fF = 0, fR = 0;
   [fF, b.spinF] = nF > 0 ? tyre(-bF * rolling, capF * room(uF), b.spinF, 7, b.v) : [0, bF > 0 ? Math.max(-b.v, b.spinF - bF / 7 * dt * rolling) : damp(b.spinF, 0, 1, dt)];
   if (b.hold && nR > 0) { const g = capR * room(uR) * 0.94; force = lerp(force, clamp(force, -g, g), b.hold); } // help: the engine never pushes or drags harder than the rear tyre can hold
   if (nR > 0) [fR, b.spinR] = tyre(force - bR * (b.v + b.spinR > 0.02 ? 1 : 0), capR * room(uR), b.spinR, 8 + extra, b.v); else b.spinR = clamp(b.spinR + (force - bR * (b.v + b.spinR > 0.05 ? 1 : 0)) / (8 + extra) * dt, -b.v, 45);
   if (backing) fF = fR = 0;
 
   // ---- forward motion
-  const share = clamp((nF + nR) / (M * G), 0, 1.6), air = 0.5 * RHO * S.cda * b.v * Math.abs(b.v), roll = b.v > 0.02 ? ROLL[b.surf] * (nF + nR) * (b.surf === 'bush' ? smooth(0, 5, b.v) + 0.3 : 1) : 0, inert = M + (nR > 0 && b.spinR === 0 ? extra : 0);
+  const share = clamp((nF + nR) / (M * G), 0, 1.6), air = 0.5 * RHO * S.cda * b.v * Math.abs(b.v), roll = b.v > 0.02 ? (ROLL[b.surf] + 0.05 * (1 - b.airF) + 0.06 * (1 - b.airR)) * (nF + nR) * (b.surf === 'bush' ? smooth(0, 5, b.v) + 0.3 : 1) : 0, inert = M + (nR > 0 && b.spinR === 0 ? extra : 0);
   const inc = Math.sin(Math.atan(b.slope)), pull = G * (help && Math.abs(inc) > 0.26 ? Math.sign(inc) * (0.26 + (Math.abs(inc) - 0.26) * lerp(1, 0.25, help)) : inc) * share, // help: steep banks pull less
      push = (fF + fR - air - roll) / inert; let nv = b.v + (push - pull) * dt;
   const hold = (bF + bR + (b.locked ? 60 : 0) + (b.stopped > 0.5 && (b.thr < 0.05 || !b.gear) ? 700 : 0)) / M; if (!backing && b.v >= 0 && nv < 0) nv = 0; if (b.v < 0.06 && nv < 0.12 && hold > Math.abs(pull) && force < 60 && !backing) nv = 0; // brakes, or a foot on the ground, hold it on a hill
@@ -202,7 +217,7 @@ function sub(b, S, M, mu, front, rear, help, backing) {
 
   // ---- turning: the course bends with grip, and the tail steps out when the rear tyre is overloaded
   if (down) { const top = b.gripT * G * clamp(Math.max(share, b.loadT * 0.85), 0, 1.6) * (b.spinF < -1 ? 0.35 : 1); let k = b.kappa; const v2 = b.v * b.v; if (v2 * Math.abs(k) > top) k = Math.sign(k) * top / v2; b.m -= k * b.v * dt;
-    const loose = Math.abs(b.spinR) > 0.8 ? 1 : 0, over = Math.max(0, uR - 0.96) * 3 * (1 - b.hold), sd = clamp(b.lean * 9, -1, 1); const kick = (loose * (0.16 + uR * 1.9) + over) * smooth(1.5, 6, b.v), lim = help ? lerp(0.8, 0.34, help) : 2;
+    const loose = Math.abs(b.spinR) > 0.8 ? 1 : 0, over = Math.max(0, uR - 0.96) * 3 * (1 - b.hold), sd = clamp(b.lean * 9, -1, 1); const kick = (loose * (0.16 + uR * 1.9) + over) * smooth(1.5, 6, b.v) * (1 - 0.6 * b.hold), lim = help ? lerp(0.8, 0.12, b.hold) : 2;
     const was = b.slip; if (kick > 0 && Math.abs(b.slip) < lim) b.slip += sd * kick * dt; else b.slip = damp(b.slip, 0, loose ? 1.2 : 5.5, dt); if (!help && Math.abs(was) > 0.5 && !loose && Math.abs(b.lean) > 0.35 && b.v > 9) return void crash(b, 'highside', -Math.sign(b.lean)); }
   b.h = b.m - b.slip; b.side = b.slip * b.v; b.x += Math.sin(b.m) * b.v * dt; b.z += Math.cos(b.m) * b.v * dt;
   b.wheelF += (b.v + b.spinF) / S.rF * dt; b.wheelR += (b.v + b.spinR) / S.rR * dt;
@@ -238,7 +253,7 @@ export function recover(b, env = {}) {
 }
 /** The way out of anywhere: back to the nearest stretch of road, on the correct side. */
 export function rescue(b, env = {}) { toRoad(b); b.spots.length = 0; b.grace = 2.6; ready(b, env); say(b, 'recover'); }
-function toRoad(b) { const q = project(b.x, b.z), s = clamp(q.s, 4, LENGTH - 8); at(s, p); const way = Math.cos(wrapPi(b.h - p.h)) >= 0 ? 1 : -1; for (let i = 0; i < 30; i++) for (const e of [i, -i]) { const t = clamp(s + e * 2, 4, LENGTH - 8), l = -1.3 * way; place(t, l, p); if (clear(p.x, p.z, 1)) return stand(b, t, l, way); } stand(b, s, -1.3 * way, way); }
+function toRoad(b) { const q = project(b.x, b.z), r = roadOf(q.s), s = clamp(q.s, r.from, r.to); at(s, p); const way = Math.cos(wrapPi(b.h - p.h)) >= 0 ? 1 : -1; for (let i = 0; i < 30; i++) for (const e of [i, -i]) { const t = clamp(s + e * 2, r.from, r.to), l = -1.3 * way; place(t, l, p); if (clear(p.x, p.z, 1)) return stand(b, t, l, way); } stand(b, s, -1.3 * way, way); }
 /** With the automatic box the engine is running again after a fall; otherwise the rider restarts it. */
-function ready(b, env) { b.gear = 0; b.shift = 0; b.crank = 0; if (env.gearbox !== 'clutch' && b.key && !b.kill) { b.running = true; b.we = b.spec.idle / RPM; } }
+function ready(b, env) { b.gear = 0; b.shift = 0; b.crank = 0; if (env.gearbox !== 'clutch' && b.key && !b.kill && b.fuel > 0) { b.running = true; b.we = b.spec.idle / RPM; } }
 export { touch };

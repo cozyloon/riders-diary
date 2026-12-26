@@ -1,6 +1,6 @@
 // The stream under the bridge and the waterfall that feeds it.
-import { THREE, U, mat, shader } from './gfx.js';
-import { stream, fall, height, BRIDGE_S } from './terrain.js';
+import { THREE, U, FOG, mat, shader } from './gfx.js';
+import { stream, fall, height, BRIDGE_S, SEA, coastX, Z0, NZ, STEP } from './terrain.js';
 import { at } from './route.js';
 import { clamp, lerp, smooth, rng, noise } from './math.js';
 
@@ -44,5 +44,32 @@ export function makeWater(T, q, scene) {
   const sm = shader(/* glsl */`attribute vec4 aA; uniform float uTime; varying vec2 p2; varying float al; void main(){ p2 = position.xy; float l = fract(uTime*.22 + aA.w); al = sin(l*3.1416)*.32; vec3 c = aA.xyz + vec3(-l*4., l*3.5, 0.); vec4 mv = viewMatrix*vec4(c, 1.); mv.xy += position.xy*(1.6 + l*4.2); gl_Position = projectionMatrix*mv; }`,
     'uniform sampler2D uNoise; uniform vec3 uHorizon; uniform float uTime; varying vec2 p2; varying float al; void main(){ float d = 1. - length(p2); if (d < 0.) discard; float n = texture2D(uNoise, p2*.22 + uTime*.03).r; gl_FragColor = vec4(mix(uHorizon, vec3(1.), .4)*.85, d*d*al*(.4 + n));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}', {}, { transparent: true, depthWrite: false });
   const spray = new THREE.Mesh(sg, sm); spray.frustumCulled = false; spray.renderOrder = 4; grp.add(spray); scene.add(grp);
-  return { group: grp, update(x, z) { grp.visible = Math.hypot(x - b.x, z - b.z) < 420; spray.visible = Math.hypot(x - b.x, z - b.z) < 190; } };
+  const ocean = makeSea(scene);
+  return { group: grp, sea: ocean, update(x, z) { grp.visible = Math.hypot(x - b.x, z - b.z) < 420; spray.visible = Math.hypot(x - b.x, z - b.z) < 190; } };
+}
+
+/** The ocean: a strip along the shore that knows how deep it is, for surf and clear shallows, and one large sheet beyond it. */
+function makeSea(scene) {
+  const P = [], D = [], I = [], z0 = Z0 - 900, z1 = Z0 + NZ * STEP + 1400, steps = [-26, -14, -7, -2, 3, 9, 17, 28, 44, 70, 120, 210, 4200], C = steps.length; let rows = 0;
+  for (let z = z0; z <= z1; z += z > -240 && z < 60 ? 5 : 12, rows++) { const c = coastX(z), c0 = coastX(-400); for (const o of steps) { const x = o > 60 ? Math.max(c + 0.1, c0 + o + (o < 200 ? 190 : 0)) + (o < 200 ? 0 : 0) : c + o; P.push(x, SEA, z); D.push(o > 60 ? 9 : Math.max(-3, SEA - height(x, z))); } }
+  for (let r = 0; r < rows - 1; r++) for (let c = 0; c < C - 1; c++) { const a = r * C + c; I.push(a, a + C, a + 1, a + 1, a + C, a + C + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aDeep', new THREE.Float32BufferAttribute(D, 1)); g.setIndex(I);
+  const m = new THREE.Mesh(g, shader('attribute float aDeep; varying float vD; varying vec3 vP; void main(){ vD = aDeep; vP = position; gl_Position = projectionMatrix*viewMatrix*vec4(position, 1.); }', /* glsl */`
+    uniform float uTime, uWind; uniform sampler2D uNoise; uniform vec3 uZenith, uHorizon, uSunCol; varying float vD; varying vec3 vP;
+    FOGLIB
+    void main(){ vec2 p = vP.xz; vec3 V = cameraPosition - vP; float L = length(V); V /= L; float far = smoothstep(60., 700., L);
+      vec4 a = texture2D(uNoise, p*.011 + uTime*vec2(-.006,.003)), b = texture2D(uNoise, p*.047 + uTime*vec2(-.017,-.006)), c = texture2D(uNoise, p*.19 + uTime*vec2(-.05,.02));
+      vec2 s = (a.rg - .5)*.34 + (b.gb - .5)*.26 + (c.ga - .5)*.20*(1. - far); vec3 N = normalize(vec3(s.x*mix(1.,.45,far), 1., s.y*mix(1.,.45,far)));
+      float swash = sin(uTime*.62 + p.y*.021 + a.b*5.)*.5 + .5, deep = vD - .16 + swash*.42 + (b.r - .5)*.35; if (deep < 0.) discard; // each wave runs up the sand and slides back
+      float fr = .02 + .98*pow(1. - max(dot(N, V), 0.), 5.); vec3 R = reflect(-V, N); R.y = abs(R.y); vec3 sky = mix(uHorizon*.92, uZenith, pow(R.y, .55));
+      vec3 light = uSunCol*.55 + uZenith*.6, body = mix(vec3(.13,.34,.30), vec3(.010,.085,.12), smoothstep(.2, 5.5, deep + a.r*1.2))*light; body = mix(body, body*vec3(.8,.95,1.05)*(.75 + a.g*.6), .6);
+      vec3 col = mix(body, sky, clamp(fr, 0., .85)); float gl = pow(max(dot(R, uSun), 0.), 190.)*(1. - far*.4) + pow(max(dot(R, uSun), 0.), 24.)*.06; col += uSunCol*gl*2.2;
+      // rollers: lines of foam that move in as the water gets shallow, and lace left on the wet sand
+      float ph = deep*1.55 + uTime*.42 + a.r*2.6 + p.y*.012, line = smoothstep(.70, .97, sin(ph*3.1416)*.5 + .5)*smoothstep(3.6, .7, deep), lace = smoothstep(.55, .72, c.r*.55 + b.g*.5), edge = smoothstep(.30, .03, deep);
+      float cap = smoothstep(.70, .82, a.g*.5 + b.r*.5 + c.g*.12)*smoothstep(2.5, 6., vD)*.5*(1. - far); float foam = clamp(line*(.35 + lace*.9) + edge*(.4 + lace*.7) + cap, 0., 1.);
+      col = mix(col, vec3(.93,.95,.94)*(uSunCol*.55 + .42), foam*.88); float al = clamp(smoothstep(0., 1.5, deep)*.62 + .30 + fr*.5 + foam, 0., 1.);
+      gl_FragColor = vec4(withFog(col, vP), al);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`.replace('FOGLIB', FOG), {}, { transparent: true, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 1; m.frustumCulled = false; scene.add(m); m.updateMatrixWorld(true); return m;
 }

@@ -5,6 +5,8 @@ import { makePerson } from './people.js';
 import { JACKET, tidy } from './looks.js';
 import { flap, bodyMaterial } from './rig.js';
 import { clamp, lerp, smooth, damp } from './math.js';
+import { boot, walking, PER_METRE } from './gait.js';
+const step = {};
 
 const V = () => new THREE.Vector3(), Qn = () => new THREE.Quaternion(), E = new THREE.Euler(), T = Qn(), P = V(), W = V(), W2 = V(), pole = V(), qA = Qn(), qH = Qn(), qF = Qn();
 const eq = (x, y, z) => T.setFromEuler(E.set(x, y, z));
@@ -22,12 +24,12 @@ export function makeRider(scene, spec, { coarse = false, hq = true, look = null,
     update(dt, p, inp = {}) {
       t += dt; const S = Math.sin, cr = p.crash, fall = smooth(0, 0.4, cr), rise = smooth(1.55, 2.6, cr), v = Math.abs(p.v); flap.value = damp(flap.value, clamp(v / 16) * 1.5, 4, dt);
       const still = cr ? 0 : p.stopped, park = still * smooth(0.9, 1, still) * (p.key ? 0 : 1), prop = still * (1 - park) * -0.055 - park * 0.17, L = p.lean + prop; // leans on a leg when stopped, on its stand when the key is off
-      const rough = p.surf !== 'tar' && v > 3.5 ? 0.62 : 0; s.stand = damp(s.stand, cr ? 0 : p.air ? 0.8 : rough, p.air ? 8 : 3, dt); s.tuck = damp(s.tuck, clamp((v - 19) / 12) * (inp.throttle > 0.5 ? 1 : 0.4) * (1 - s.stand), 2, dt); s.look = damp(s.look, clamp(-p.kappa * 9 - (inp.steer || 0) * 0.35 + 0, -0.75, 0.75), 5, dt); s.thr = damp(s.thr, Math.max(inp.throttle || 0, p.revIn || 0), 14, dt);
+      const rough = p.surf !== 'tar' && v > 3.5 ? 0.62 : 0; s.stand = damp(s.stand, cr ? 0 : p.air ? 0.8 : rough, p.air ? 8 : 3, dt); s.tuck = damp(s.tuck, clamp((v - 19) / 12) * (inp.throttle > 0.5 ? 1 : 0.4) * (1 - s.stand), 2, dt); s.behind = damp(s.behind || 0, !cr && p.v < -0.3 ? 1 : 0, 5, dt); s.look = damp(s.look, clamp(-p.kappa * 9 - (inp.steer || 0) * 0.35, -0.75, 0.75) * (1 - s.behind) + s.behind, 5, dt); s.push = damp(s.push || 0, cr ? 0 : walking(p), 9, dt); s.walk = (s.walk || 0) + p.v * dt * PER_METRE; s.thr = damp(s.thr, Math.max(inp.throttle || 0, p.revIn || 0), 14, dt);
       s.hz = damp(s.hz, clamp(-p.acc * 0.012, -0.05, 0.075), 6, dt); const turn = smooth(0.4, 0.72, Math.abs(p.lean)) * smooth(4, 7, v) * (1 - smooth(22, 28, v)) * (p.air || cr ? 0 : 1);
-      for (const i of [0, 1]) { const inside = i ? p.lean > 0 : p.lean < 0; s.hang[i] = damp(s.hang[i], inside ? turn : 0, 6, dt); s.down[i] = damp(s.down[i], i === 0 ? smooth(0.35, 0.9, still) : 0, 9, dt); }
+      for (const i of [0, 1]) { const inside = i ? p.lean > 0 : p.lean < 0; s.hang[i] = damp(s.hang[i], inside ? turn : 0, 6, dt); s.down[i] = damp(s.down[i], Math.max(s.push, i === 0 ? smooth(0.35, 0.9, still) : 0), 9, dt); }
 
       // ---- machine: it leans about the line where the tyres meet the ground
-      const low = (p.cF * spec.lr + p.cR * spec.lf) / (spec.lf + spec.lr), g0 = p.air ? -spec.droop : clamp(low, -spec.droop, spec.travel), tall = spec.section * (1 - Math.cos(L)); yaw.position.set(p.x, p.y + (p.trick ? (p.trick > 0 ? spec.rR : spec.rF) * (1 - Math.cos(p.trick)) : 0), p.z); yaw.rotation.set(-p.pitch, p.h, 0);
+      const low = (p.cF * spec.lr + p.cR * spec.lf) / (spec.lf + spec.lr), g0 = p.air ? -spec.droop : clamp(low, -spec.droop, spec.travel), tall = spec.section * (1 - Math.cos(L)), sag = 0.034, sF = sag * (1 - smooth(0, 0.55, p.airF ?? 1)), sR = sag * (1 - smooth(0, 0.55, p.airR ?? 1)); yaw.position.set(p.x, p.y - (p.air ? 0 : sF * 0.5 + sR * 0.5) + (p.trick ? (p.trick > 0 ? spec.rR : spec.rF) * (1 - Math.cos(p.trick)) : 0), p.z); yaw.rotation.set(-p.pitch + (sF - sR) / 1.5, p.h, 0);
       lean.rotation.z = L; lean.position.set(-S(L) * -g0 * 0, g0 + tall + (cr ? 0.1 * fall : 0), 0); bike.root.position.y = -g0; bike.pose({ ...p, steer: p.steer + park * -0.45 + (cr ? fall * 0.5 * p.crashSide : 0) - still * (1 - park) * 0.03, parked: park, blink: (t * 1.5) % 1 < 0.55 });
 
       // ---- rider, in the leaning frame of the bike: pushes it down under them on a supermoto, stands up off road
@@ -41,7 +43,7 @@ export function makeRider(scene, spec, { coarse = false, hq = true, look = null,
         const roll2 = i ? -s.thr * 0.5 : 0, hq = qH.copy(bike.steerQ).multiply(eq(0.22 + roll2, x * 0.12, 0)); P.copy(bike.grip[i]).add(W.set(x * -0.012, 0.012, -0.036).applyQuaternion(hq)); pole.set(x * 1.0, -0.12 - tk * 0.4 + st * 0.35, -0.5); if (cr) { W.set(x * 0.34, lerp(0.14, 0.05, rise), lerp(0.62, -0.32, rise)).add(W2.set(b[0].position.x, 0, b[0].position.z)); P.lerp(W, fall); pole.set(x, 0.5, -0.4); hq.slerp(eq(0.2, rise * 2.6, 0), fall); } R.reach(a, a + 1, a + 2, P, pole); b[a + 2].quaternion.copy(hq);
         // boots: on the pegs, on the ground when stopped, or the inside leg out ahead in a tight turn
         const fq = qF.copy(eq(-0.02 + st * 0.1, x * 0.2, 0)), dn = s.down[i], out = s.hang[i]; P.set(0, 0.092, -0.02).applyQuaternion(fq).add(bike.peg[i]); pole.set(x * (0.42 - st * 0.12), 0.25, 1);
-        if (dn > 0.01) { const gy = g0 - tall; W.set(x * 0.34, 0.093, 0.02); W.applyQuaternion(eq(0, 0, -L)); W.y += gy - (lean.position.y - g0) * 0; P.lerp(W, dn); P.y += S(dn * Math.PI) * 0.09; fq.slerp(eq(0, x * 0.18, -L), dn); } if (out > 0.01) { P.lerp(W.set(x * 0.36, 0.2 + Math.abs(p.lean) * 0.12, 0.52), out); fq.slerp(eq(-0.5, x * 0.15, -L * 0.5), out); pole.lerp(W.set(x * 1.1, 0.7, 0.5), out); }
+        if (dn > 0.01) { const gy = g0 - tall; W.set(x * 0.34, 0.093, 0.02); W.applyQuaternion(eq(0, 0, -L)); boot(s.walk + i * Math.PI, step); W.y += gy + step.y * s.push; W.z += step.z * s.push; /* walking it along, one foot after the other */ P.lerp(W, dn); P.y += S(dn * Math.PI) * 0.09; fq.slerp(eq(0, x * 0.18, -L), dn); } if (out > 0.01) { P.lerp(W.set(x * 0.36, 0.2 + Math.abs(p.lean) * 0.12, 0.52), out); fq.slerp(eq(-0.5, x * 0.15, -L * 0.5), out); pole.lerp(W.set(x * 1.1, 0.7, 0.5), out); }
         if (cr) { W.set(b[0].position.x + x * 0.17, 0.1 + 0.12 * (1 - fall), b[0].position.z + lerp(-0.55 + i * 0.35, 0.52 + i * 0.12, rise)); P.lerp(W, fall); fq.slerp(eq(lerp(0.9, -0.3, rise), 0, 0), fall); } R.reach(k, k + 1, k + 2, P, pole); b[k + 2].quaternion.copy(fq);
       }
     },

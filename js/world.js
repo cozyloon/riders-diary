@@ -1,26 +1,26 @@
 // The one place the simulation asks about the world: what is under a wheel, and what is solid.
 // It takes plain x, z positions, so the road layout behind it can change without touching the physics.
 import { clamp, lerp, smooth, noise } from './math.js';
-import { at, place, project, LENGTH, ROAD_HALF, tarAt } from './route.js';
+import { at, place, project, LENGTH, ROAD_HALF, tarAt, mouth } from './route.js';
 import * as TR from './terrain.js';
 import { moundAt, reliefAt, onMud, DOG_GATES, TUNNELS } from './course.js';
-import { HOUSES, FACTORY, wallRuns } from './sites.js';
+import { HOUSES, FACTORY, wallRuns, PLACES, SHOPS, CLOCK, LIGHT, BOATS } from './sites.js';
 
 let tea = null; /** The planted fields are laid out with the ground mesh; it hands the lookup over here. */
 export const setTea = fn => { tea = fn; };
-const amp = { tar: 0.005, earth: 0.02, grass: 0.036, mud: 0.022, bush: 0.05 };
+const amp = { tar: 0.005, earth: 0.02, grass: 0.036, sand: 0.028, mud: 0.022, bush: 0.05 };
 /** The land mesh has a crease every 2.5 m; a tyre rolls over them rounded off. */
 const soft = (x, z) => (TR.height(x + 0.55, z) + TR.height(x - 0.55, z) + TR.height(x, z + 0.55) + TR.height(x, z - 0.55)) / 4;
-/** Fills o with { y, s, lat, d, surf, water }. hint = last known s, for a quick search. */
-export function ground(x, z, o, hint = NaN) {
-  let q = project(x, z, hint); if (hint === hint && q.d > 9) q = project(x, z);
-  const s = q.s, lat = q.lat, a = Math.abs(lat), end = s < -50 || s > LENGTH + 48; o.s = s; o.lat = lat; o.d = q.d; o.water = 0;
+/** Fills o with { y, s, lat, d, surf, water }. */
+export function ground(x, z, o) {
+  const q = project(x, z);
+  const s = q.s, lat = q.lat, a = Math.abs(lat), end = (s > LENGTH + 48 && s < 2500) || s > 7207; o.s = s; o.lat = lat; o.d = q.d; o.water = 0;
   const bridge = Math.abs(s - TR.BRIDGE_S) < TR.BRIDGE_LEN / 2 + 1; let y, fx, fz;
   if (!end && q.d < 7 && (bridge ? a < 3.8 : a < 6.9)) {
     const road = TR.roadY(s, lat) + moundAt(s, lat) + reliefAt(s, lat); y = road; if (!bridge && a > 4.2) { const h = lerp(TR.height(x, z), soft(x, z), smooth(4.4, 6.6, a)), e = Math.max(h + 0.02, road - 0.12); y = a < 5.2 ? lerp(road, e, a - 4.2) : lerp(e, h, (a - 5.2) / 1.7); }
-    o.surf = a > ROAD_HALF + 0.05 ? 'grass' : onMud(s, lat) ? 'mud' : tarAt(s) > 0.55 && moundAt(s, lat) < 0.03 ? 'tar' : 'earth'; fx = s; fz = lat;
+    o.surf = a > ROAD_HALF + 0.05 && !mouth(s, lat) ? 'grass' : onMud(s, lat) ? 'mud' : tarAt(s) > 0.55 && moundAt(s, lat) < 0.03 ? 'tar' : 'earth'; fx = s; fz = lat;
   } else {
-    y = soft(x, z); o.surf = tea && tea(x, z) > 0.52 ? 'bush' : 'grass'; fx = x; fz = z;
+    y = soft(x, z); o.surf = TR.sandAt(x, z) > 0.5 ? 'sand' : tea && tea(x, z) > 0.52 ? 'bush' : 'grass'; fx = x; fz = z; if (y < TR.SEA && TR.coastX(z) - x < 30) o.water = TR.SEA - y;
     if (Math.abs(z - TR.stream.z(x)) < 9 && Math.abs(z - TR.fall.z) < 80) o.water = Math.max(0, TR.stream.y(x) - y);
   }
   const k = amp[o.surf]; o.y = y + (noise(fx * 1.3, fz * 1.6, 0, 12) - 0.5) * k + (noise(fx * 3.1, fz * 3, 0, 13) - 0.5) * k * 0.4; return o;
@@ -54,6 +54,9 @@ export function buildSolids() {
   for (const g of DOG_GATES) for (const o of [-1.7, 1.7]) box(g.s + o, g.side * 5.4, 0.25, 0.25, 'post');
   for (const x of [1, -1]) box(TR.BRIDGE_S, x * 3.55, 0.3, TR.BRIDGE_LEN / 2 + 0.4, 'wall');
   for (const t of TUNNELS) for (let o = -t.half; o < t.half; o += 3) for (const x of [1, -1]) box(t.s + o + 1.5, x * (t.wide + 0.45), 0.45, 1.6, 'wall');
+  const post = (s, l, r, kind = 'post') => { place(s, l, p); addSolid({ x: p.x, z: p.z, r, kind }); };
+  for (const h of SHOPS) box(h.s, h.l, h.d / 2, h.w / 2, 'house'); box(CLOCK.s, CLOCK.l, 1.3, 1.3, 'house'); post(LIGHT.s, LIGHT.l, 2.6, 'house'); for (const [s, l, t] of BOATS) box(s, l, 0.5, 3.4, 'post', t);
+  for (const q of PLACES) { const e = Math.sign(q.l); if (q.built) continue; if (q.kind === 'fuel') { box(q.s, q.l + e * (q.d / 2 - 2.2), 1.9, q.w * 0.3, 'house'); for (const o of [-0.22, 0.22]) box(q.s + o * q.w, q.stop + e * 2.4, 0.4, 0.75, 'post'); } else if (q.kind === 'tyre') { box(q.s, q.l + e * 1.2, q.d / 2 - 1.2, q.w / 2, 'house'); } else if (q.kind === 'food') box(q.s, q.l, q.d / 2 - 0.4, q.w / 2, 'house'); else if (q.kind === 'guest') box(q.s, q.l, q.d / 2, q.w / 2, 'house'); }
   for (const w of wallRuns()) box(w.s, w.l, 0.26, 1.03, 'wall');
 }
 export { at, project };

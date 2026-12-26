@@ -10,13 +10,14 @@ export const BIKES = {
     flywheel: 0.013, drag: 4.2, dragRise: 0.00085, clutch: 78,  // crank inertia, engine braking, clutch capacity
     gears: [19.5, 13.7, 10.5, 8.5, 7.1], eff: 0.93,
     cda: 0.60, maxLean: 0.93, flick: 7.2,                       // drag area, lean limit, how quickly it tips in
+    tank: 8, reserve: 1.6, thirst: 2.1e-6,                      // litres, litres, litres per joule: about 15 km to a tank, because this is a small map
     brakeF: 2300, brakeR: 1250,                                 // most braking force each brake can ask for, N
-    grip: { tar: 1.03, tarWet: 0.68, earth: 0.84, earthWet: 0.68, grass: 0.78, grassWet: 0.62, mud: 0.5, mudWet: 0.44, bush: 0.66, bushWet: 0.56 },
+    grip: { tar: 1.03, tarWet: 0.68, earth: 0.84, earthWet: 0.68, grass: 0.78, grassWet: 0.62, sand: 0.66, sandWet: 0.68, mud: 0.5, mudWet: 0.44, bush: 0.66, bushWet: 0.56 },
     fire: [0], tone: { bore: 1, pipe: 0.0088, rasp: 0.55, thump: 1 }, // firing angles in turns of the cam, exhaust character
     pop: { eager: 0.85, crackle: 0.8, loud: 1, pitch: 1, body: 0.75, size: 1 }, // backfire: how readily, how much crackle, loudness, tone, low end, flame size
   },
 };
 export const RIDER_MASS = 76;
 /** Drag of the surface itself, as a share of weight. */
-export const ROLL = { tar: 0.014, earth: 0.028, grass: 0.045, mud: 0.09, bush: 0.17 };
+export const ROLL = { tar: 0.014, earth: 0.028, grass: 0.045, sand: 0.085, mud: 0.09, bush: 0.17 };
 export function torqueAt(S, rpm) { const T = S.torque; for (let i = 1; i < T.length; i++) if (rpm <= T[i][0]) { const [a, x] = T[i - 1], [b, y] = T[i]; return x + (y - x) * (rpm - a) / (b - a); } return 0; }

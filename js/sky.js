@@ -2,7 +2,7 @@
 import { THREE, U, FOG, shader } from './gfx.js';
 import { clamp, lerp, smooth, damp, rng } from './math.js';
 import { height, roadY } from './terrain.js';
-import { at, LENGTH } from './route.js';
+import { at, mood } from './route.js';
 import { rainAt, mistAt } from './course.js';
 
 const C = h => new THREE.Color(h);
@@ -67,7 +67,9 @@ export function makeSky(T, q, scene, renderer) {
     }`, { uSea: { value: 0 } }, { transparent: true, depthWrite: false })); sea.position.set(-80, 74, 850); sea.renderOrder = 6; scene.add(sea);
 
   for (const m of [rain, spl, mist]) m.layers.set(1); const S = { dark: 0, tun: 0, rain: 0, mist: 0.2, exposure: 1, sea: 0, flash: 0, lightning: 0, onThunder: null, next: 6 }; let mx = 1e9, mz = 1e9; const tmp = new THREE.Color(), pos = {};
-  function update(dt, s, focus, cam, jump) {
+  /** s is the bike's place on the road it is on. */
+  function update(dt, here, focus, cam, jump) {
+    const s = mood(here);
     let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1][0] < s) i++; const a = KEYS[i], b = KEYS[i + 1], t = clamp((s - a[0]) / (b[0] - a[0])), k = jump ? 1e3 : 1.2;
     U.uTime.value += dt; U.uZenith.value.lerpColors(a[1], b[1], t); U.uHorizon.value.lerpColors(a[2], b[2], t); U.uSunCol.value.lerpColors(a[3], b[3], t); U.uFog.value.lerpColors(a[6], b[6], t); U.uGlow.value.lerpColors(a[7], b[7], t).multiplyScalar(0.62);
     S.rain = damp(S.rain, rainAt(s), k, dt); S.mist = damp(S.mist, mistAt(s), k, dt); S.sea = smooth(1330, 1480, s); S.exposure = lerp(a[9], b[9], t);
@@ -81,7 +83,7 @@ export function makeSky(T, q, scene, renderer) {
     U.uFogK.value.set(0.0006 + S.mist * 0.0062 + S.rain * 0.003, focus.y - 6, lerp(0.022, 0.012, smooth(0.3, 0.9, S.mist)));
     age += dt; if (age > (q.hq ? 5 : 20) || jump) { age = 0; bakeEnv(); } scene.environmentIntensity = 0.42 * (1 - S.dark * 0.95);
     rain.visible = S.rain > 0.03; rg.setDrawRange(0, Math.min(q.rain, nR) * 2); spl.visible = S.rain > 0.15;
-    if (spl.visible) { at(s, pos); for (let m = 0; m < NS; m++) { const o = sp[m]; o.t += dt * 4.2; if (o.t > 1) { o.t = Math.random() * 0.2; const ds = (Math.random() - 0.2) * 16, lat = (Math.random() - 0.5) * 7; at(s + ds, pos); o.x = pos.x - Math.cos(pos.h) * lat; o.z = pos.z + Math.sin(pos.h) * lat; o.y = roadY(s + ds, lat) + 0.03; } M.makeScale(0.02 + o.t * 0.09, 1, 0.02 + o.t * 0.09).setPosition(o.x, o.y, o.z); spl.setMatrixAt(m, M); } spl.instanceMatrix.needsUpdate = true; }
+    if (spl.visible) { const s = here; at(s, pos); for (let m = 0; m < NS; m++) { const o = sp[m]; o.t += dt * 4.2; if (o.t > 1) { o.t = Math.random() * 0.2; const ds = (Math.random() - 0.2) * 16, lat = (Math.random() - 0.5) * 7; at(s + ds, pos); o.x = pos.x - Math.cos(pos.h) * lat; o.z = pos.z + Math.sin(pos.h) * lat; o.y = roadY(s + ds, lat) + 0.03; } M.makeScale(0.02 + o.t * 0.09, 1, 0.02 + o.t * 0.09).setPosition(o.x, o.y, o.z); spl.setMatrixAt(m, M); } spl.instanceMatrix.needsUpdate = true; }
     mg.instanceCount = Math.min(mN, q.mist); if (Math.hypot(focus.x - mx, focus.z - mz) > 18) { mx = focus.x; mz = focus.z; for (let m = 0; m < mN; m++) { const an = r() * 6.283, d = 16 + r() * 45, x = focus.x + Math.sin(an) * d, z = focus.z + 14 + Math.cos(an) * d; mA.array.set([x, height(x, z) + 0.6 + r() * 2.4, z, r()], m * 4); } mA.needsUpdate = true; }
     sea.visible = S.sea > 0.01; sea.material.uniforms.uSea.value = S.sea;
   }
