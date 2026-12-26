@@ -4,6 +4,7 @@ import { ground } from './world.js';
 import { clamp, damp, wrapPi, smooth } from './math.js';
 import { CRASH_TIME, rpm } from './physics.js';
 import { soft } from './needs.js';
+import { pace } from './gait.js';
 
 const SURF = ['tar', 'earth', 'grass', 'mud', 'bush', 'sand'], F = ['x', 'z', 'y', 'h', 'm', 'v', 'lean', 'steer', 'pitch', 'vy', 'kappa', 'acc', 'trick', 'cF', 'cR', 'rpm', 'load', 'thr', 'spinR', 'crash', 'crashV', 'crashF', 'crashL', 'crashSpin', 'stopped', 's', 'revIn'], DP = [2, 2, 3, 3, 3, 2, 3, 3, 3, 2, 4, 1, 3, 3, 3, 0, 1, 2, 1, 2, 1, 2, 2, 2, 2, 1, 2];
 export const EVENTS = ['pop', 'horn', 'crash', 'land', 'shift', 'crank', 'recover'];
@@ -34,14 +35,14 @@ export function predict(a, dt, o = {}) {
 
 /** Sender. step(bike, now ms, rtt) gives the next message or null. ev = things friends should see or hear at once. */
 export function makeSender() {
-  let last = null, at = -1e9, ev = []; const P = {};
+  let last = null, at = -1e9, ev = [], foot = null; const P = {};
   const wrong = (b, t) => { const c = take(b, t), p = predict(last, (t - last.t) / 1000, P); if (c.air !== last.air || c.key !== last.key || c.running !== last.running || c.brakeOn !== last.brakeOn || c.light !== last.light || c.ind !== last.ind || c.gear !== last.gear || c.soft !== last.soft || c.parcel !== last.parcel || c.away !== last.away || !c.crash !== !last.crash) return true;
     return Math.hypot(c.x - p.x, c.z - p.z) > 0.1 + Math.abs(c.v) * 0.004 || Math.abs(wrapPi(c.h - p.h)) > 0.035 || Math.abs(c.lean - p.lean) > 0.07 || Math.abs(c.steer - p.steer) > 0.12 || Math.abs(c.v - p.v) > 0.6 || Math.abs(c.trick - p.trick) > 0.05 || Math.abs(c.pitch - p.pitch) > 0.09 || (c.air && Math.abs(c.y - p.y) > 0.12) || Math.abs(c.stopped - p.stopped) > 0.3 || Math.abs(c.rpm - p.rpm) > 1300 || Math.abs(c.thr - p.thr) > 0.45; };
   return {
     sent: 0, event(e, t) { const i = EVENTS.indexOf(e.type); if (i >= 0 && ev.length < 12) ev.push([i, Math.round(t), +(e.a ?? e.fall ?? 1).toFixed(2), +(e.n ?? 0).toFixed(2)]); }, reset() { last = null; at = -1e9; ev = []; },
-    step(b, t, away = false, force = false) {
-      const gap = t - at; if (!force && gap < 95) return null; const urgent = ev.some(e => EVENTS[e[0]] !== 'pop' || t - e[1] > 60); if (!force && last && !urgent && gap < (Math.abs(b.v) > 0.3 ? 700 : 1500) && !wrong(b, t)) return null;
-      last = take(b, t, away); const m = { s: pack(last) }; last = unpack(m.s); if (ev.length) { m.e = ev; ev = []; } at = t; this.sent++; return m; // predict from the rounded numbers, exactly as friends will
+    step(b, t, away = false, force = false, F = null) {
+      const gap = t - at; if (!force && gap < 95) return null; const f = packFoot(F, b), moved = footWrong(foot, f, (t - at) / 1000), urgent = ev.some(e => EVENTS[e[0]] !== 'pop' || t - e[1] > 60); if (!force && last && !urgent && gap < (Math.abs(b.v) > 0.3 ? 700 : 1500) && !moved && !wrong(b, t)) return null;
+      last = take(b, t, away); const m = { s: pack(last) }; foot = f; if (f) { m.f = f; if (F.on) m.o = F.on; } last = unpack(m.s); if (ev.length) { m.e = ev; ev = []; } at = t; this.sent++; return m; // predict from the rounded numbers, exactly as friends will
     } };
 }
 
@@ -63,4 +64,18 @@ export function makeGhost(spec) {
       if (!snap) return out; target(now, lead); const slow = Math.exp(-dt * 5), quick = Math.exp(-dt * 13); for (const k of EASE) { err[k] *= k === 'x' || k === 'z' || k === 'y' ? slow : quick; } err.h *= slow; const wF = out.wheelF + (T.v / spec.rF) * dt, wR = out.wheelR + ((T.v + T.spinR) / spec.rR) * dt;
       Object.assign(out, T); for (const k of EASE) out[k] = T[k] + err[k]; out.h = wrapPi(T.h + err.h); out.wheelF = wF; out.wheelR = wR; return out;
     } };
+}
+
+// ---- a rider off their bike. Sent beside the bike's snapshot only while there is something to tell: d.f = [1 on foot | 2 on a back seat, x, z, h, v, missing wheel 0 F1 R2 | 4 mended, what the hands do], d.o = whose back seat
+export const packFoot = (F, b) => (F?.away ? [F.mode === 'pillion' ? 2 : 1, +F.x.toFixed(2), +F.z.toFixed(2), +F.h.toFixed(2), F.mode === 'pillion' ? 0 : +F.v.toFixed(2), (b.off === 'F' ? 1 : b.off ? 2 : 0) | (F.ok ? 4 : 0), F.act] : null);
+const footWrong = (a, b, dt) => { if (!a !== !b) return true; if (!a) return false; if (a[0] !== b[0] || a[5] !== b[5] || a[6] !== b[6]) return true; if (a[0] === 2) return false; const t = Math.min(dt, 1); return Math.hypot(a[1] + Math.sin(a[3]) * a[4] * t - b[1], a[2] + Math.cos(a[3]) * a[4] * t - b[2]) > 0.25 || Math.abs(wrapPi(a[3] - b[3])) > 0.2 || Math.abs(a[4] - b[4]) > 0.6 || (!b[4] && Boolean(a[4])); };
+/** Receiver: a friend on foot or on somebody's back seat, eased between messages. */
+export function makeWalker() {
+  const T = { x: 0, z: 0, h: 0, v: 0 }, W = { mode: 'ride', x: 0, y: 0, z: 0, h: 0, v: 0, a: 0, off: '', ok: false, act: 0, on: null, look: 0,
+    take(f, on, now) {
+      if (!Array.isArray(f) || f.length !== 7 || !f.every(Number.isFinite) || Math.abs(f[1]) > 1e4 || Math.abs(f[2]) > 1e4 || Math.abs(f[4]) > 8 || (f[0] === 2 && typeof on !== 'string')) { W.mode = 'ride'; W.off = ''; W.ok = false; W.on = null; return; } const was = W.mode; W.mode = f[0] === 2 ? 'pillion' : 'walk'; W.on = f[0] === 2 ? on : null; W.off = ['', 'F', 'R'][f[5] & 3] || ''; W.ok = Boolean(f[5] & 4); W.act = clamp(f[6] | 0, 0, 3);
+      T.x = f[1]; T.z = f[2]; T.h = f[3]; T.v = f[4]; T.t = now; if (was !== 'walk' || Math.hypot(T.x - W.x, T.z - W.z) > 6) { W.x = T.x; W.z = T.z; W.h = T.h; W.v = T.v; }
+    },
+    step(now, dt) { if (W.mode !== 'walk') return; const t = clamp((now - T.t) / 1000 + 0.06, 0, 1), x = T.x + Math.sin(T.h) * T.v * t, z = T.z + Math.cos(T.h) * T.v * t; W.x = damp(W.x, x, 9, dt); W.z = damp(W.z, z, 9, dt); W.h = wrapPi(W.h + wrapPi(T.h - W.h) * (1 - Math.exp(-9 * dt))); W.v = damp(W.v, now - T.t > 2500 ? 0 : T.v, 8, dt); W.a += W.v * dt * pace(W.v).per; ground(W.x, W.z, g0); W.y = g0.y; W.s = g0.s; W.lat = g0.lat; },
+  }; return W;
 }

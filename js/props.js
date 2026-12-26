@@ -108,6 +108,6 @@ export function makeProps(T, q, scene) {
   return { group: grp, houses: HOUSES, cards,
     update(dt, time, ride) {
       cards.update(time, ride.needs.purse);
-      for (const m of tuks) m.used = false; ride.traffic.tuks.forEach(t => { const m = tuks[t.hue]; if (m.used && Math.abs(t.s - ride.bike.s) >= 260) return; if (Math.abs(t.s - ride.bike.s) < 260) m.used = true; m.g.visible = Math.abs(t.s - ride.bike.s) < 260; if (!m.g.visible) return; place(t.s, t.lat, o); m.g.position.set(o.x, TR.roadY(t.s, t.lat) + Math.sin(time * 31) * 0.004, o.z); m.g.rotation.set(-Math.atan(o.grade) * t.dir, o.h + (t.dir < 0 ? Math.PI : 0), 0, 'YXZ'); m.spin += Math.abs(t.cur) / m.r * dt; for (const w of m.wheels) w.rotation.x = m.spin; });
+      for (const m of tuks) m.used = false; ride.traffic.tuks.forEach(t => { const m = tuks[t.hue]; if (m.used && Math.abs(t.s - ride.here.s) >= 260) return; if (Math.abs(t.s - ride.here.s) < 260) m.used = true; m.g.visible = Math.abs(t.s - ride.here.s) < 260; if (!m.g.visible) return; place(t.s, t.lat, o); m.g.position.set(o.x, TR.roadY(t.s, t.lat) + Math.sin(time * 31) * 0.004, o.z); m.g.rotation.set(-Math.atan(o.grade) * t.dir, o.h + (t.dir < 0 ? Math.PI : 0), 0, 'YXZ'); m.spin += Math.abs(t.cur) / m.r * dt; for (const w of m.wheels) w.rotation.x = m.spin; });
     } };
 }

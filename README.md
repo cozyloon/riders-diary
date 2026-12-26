@@ -1,6 +1,6 @@
 # Riders' Diary
 
-A motorcycle road trip in the Sri Lankan hill country, for phone and desktop browsers. Every model, texture and sound is made in code. This is stage 5 of 8: one motorcycle and its physics, two views with working mirrors, exhaust backfire, a lobby for two riders, and a connected map with a town, a beach, a jungle track and a lighthouse, where petrol runs out, tyres go flat, parcels earn money and the police check your papers.
+A motorcycle road trip in the Sri Lankan hill country, for phone and desktop browsers. Every model, texture and sound is made in code. This is stage 5 of 8, with the wheel rescue: one motorcycle and its physics, two views with working mirrors, exhaust backfire, a lobby for two riders, and a connected map with a town, a beach, a jungle track and a lighthouse, where petrol runs out, tyres go flat, parcels earn money and the police check your papers.
 
 ## Run it
 
@@ -22,6 +22,7 @@ Then open the address it prints. Run the tests with `npm test` (Node 20 or newer
 | Wheelie, stoppie | Hold J, hold N | Hold Wheelie or Stoppie |
 | Headlight, indicators, horn | L, Z and X, H | Icons at the top |
 | Fill up, mend a tyre, carry a parcel, show papers, renew insurance, give petrol, ask for help | G when it is offered | The button that appears |
+| Get off, get on, get down | T | Get off / Get on button |
 | Map | M | Tap the round map |
 | Wallet | C | Tap the money |
 | Switch view | V | Eye icon |
@@ -36,6 +37,8 @@ The hill road runs from the start line through the tea estates and the village u
 
 - Petrol: the tank holds 8 litres and the last 1.6 are the reserve. There are three petrol stations. With an empty tank, hold the throttle to push the bike, let a friend who has stopped beside you give you a litre, or wave down a driver for 1.5 litres.
 - Tyres: rough ground and hard hits in potholes can puncture one. It goes flat over about half a minute and can still be ridden slowly. Three tyre shops mend it. Settings can turn punctures off.
+- Wheel rescue: get off (T), take the flat wheel out (G) and carry it. Get on the back seat of a friend's stopped bike, ride to a tyre shop, have the wheel mended, ride back and put it in. Alone, a tuk-tuk takes you each way for Rs 150. R brings you back to your bike, and T puts a flat wheel back in.
+- On foot: W walks, A and D turn, S steps back. On a phone the left pad turns and the right pad walks.
 - Dogs may run after a slow bike for a while. The horn sends them off. Tuk-tuks and one bus use the tarred roads.
 
 ## Money and the police

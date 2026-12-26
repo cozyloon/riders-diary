@@ -17,7 +17,7 @@ export function makeBike(spec, s = 6, lat = -1.3) {
     light: 1, ind: 0, indT: 0, indH: 0, brakeOn: false, wash: 0, back: 0, stopped: 1,
     surf: 'tar', wet: 0, s, lat, d: 0, crash: 0, crashV: 0, crashSide: 1, crashF: 0, crashL: 0, crashKind: '', crashSpin: 0, grace: 0, time: 0, odo: 0, spots: [], spotT: 0, events: [], bumpT: 0,
     rearT: 0.5, loadT: 1, gripT: 1, trick: 0, trickV: 0, trickKind: 0, trickM: 0, trickS: 0, revIn: 0, hold: 0, turning: 0, held: {},
-    fuel: spec.tank, airF: 1, airR: 1, leakF: 0, leakR: 0, push: 0, // litres; tyre pressure 0..1 and how fast it is falling; push = being walked along
+    fuel: spec.tank, airF: 1, airR: 1, leakF: 0, leakR: 0, off: '', push: 0, // litres; tyre pressure 0..1 and how fast it is falling; push = being walked along
   };
   stand(b, s, lat, 1); return b;
 }

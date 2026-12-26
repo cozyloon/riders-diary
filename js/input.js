@@ -1,8 +1,8 @@
 // Keyboard, on-screen buttons and touch pads, merged into one state that the physics reads once per step.
 import { clamp, lerp, smooth } from './math.js';
 import { idle } from './sim.js';
-const KEY = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'both', KeyS: 'both', KeyF: 'front', Space: 'rear', ArrowLeft: 'sl', KeyA: 'sl', ArrowRight: 'sr', KeyD: 'sr', ShiftLeft: 'clutch', ShiftRight: 'clutch', KeyE: 'up', KeyQ: 'down', KeyI: 'key', KeyK: 'kill', Enter: 'start', KeyL: 'light', KeyZ: 'left', KeyX: 'right', KeyH: 'horn', KeyB: 'horn', KeyR: 'rescue', KeyJ: 'wheelie', KeyN: 'stoppie', KeyG: 'use' };
-const SWITCH = ['key', 'start', 'kill', 'up', 'down', 'light', 'left', 'right', 'horn', 'rescue', 'use'];
+const KEY = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'both', KeyS: 'both', KeyF: 'front', Space: 'rear', ArrowLeft: 'sl', KeyA: 'sl', ArrowRight: 'sr', KeyD: 'sr', ShiftLeft: 'clutch', ShiftRight: 'clutch', KeyE: 'up', KeyQ: 'down', KeyI: 'key', KeyK: 'kill', Enter: 'start', KeyL: 'light', KeyZ: 'left', KeyX: 'right', KeyH: 'horn', KeyB: 'horn', KeyR: 'rescue', KeyJ: 'wheelie', KeyN: 'stoppie', KeyG: 'use', KeyT: 'leave' };
+const SWITCH = ['key', 'start', 'kill', 'up', 'down', 'light', 'left', 'right', 'horn', 'rescue', 'use', 'leave'];
 /** How far the steering moves in one step. A tap is gentle and a held key goes on to full lean; the faster the bike, the more gradually. */
 export function keyRate(t, steer, v) { const fast = smooth(8, 24, v), a = Math.abs(steer); if (t === 0) return lerp(0.2, 0.09, fast); if (t * steer < 0) return lerp(0.18, 0.11, fast); return lerp(a < 0.5 ? 0.075 : 0.035, a < 0.35 ? 0.055 : 0.021, fast); }
 /** At speed the middle of the steering pad is finer; its ends still give everything. */

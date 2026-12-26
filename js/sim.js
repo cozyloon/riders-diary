@@ -9,17 +9,32 @@ import { makeBackfire } from './backfire.js';
 import { makeRevs } from './revs.js';
 import { makeNeeds } from './needs.js';
 import { makePolice } from './police.js';
+import { makeFoot } from './foot.js';
+import { soft } from './needs.js';
 
-export const idle = () => ({ throttle: 0, front: 0, rear: 0, clutch: 0, steer: 0, key: false, start: false, kill: false, up: false, down: false, light: false, left: false, right: false, horn: false, rescue: false, use: false, wheelie: false, stoppie: false });
+export const idle = () => ({ throttle: 0, front: 0, rear: 0, clutch: 0, steer: 0, key: false, start: false, kill: false, up: false, down: false, light: false, left: false, right: false, horn: false, rescue: false, use: false, leave: false, wheelie: false, stoppie: false });
 export function makeRide({ bike: id = 'supermoto400', help = 0.6, assist = 0, gearbox = 'auto', s, lat, dice } = {}) {
-  const bike = makeBike(BIKES[id], s, lat), traffic = makeTraffic(), fire = makeBackfire(BIKES[id], dice), revs = makeRevs(BIKES[id], dice), needs = makeNeeds(dice), police = needs.police = makePolice(dice), others = [], n = { x: 0, z: 0 }, o = {}, box = {}; let resc = false;
-  const ride = { others, bike, traffic, fire, revs, needs, police, env: { revs: true, nails: true, wet: 0, help, assist, gearbox }, acc: 0, time: 0,
+  const bike = makeBike(BIKES[id], s, lat), traffic = makeTraffic(), fire = makeBackfire(BIKES[id], dice), revs = makeRevs(BIKES[id], dice), needs = makeNeeds(dice), police = needs.police = makePolice(dice), foot = makeFoot(), others = [], mine = { s: 0, lat: 0, v: 0, scare: false }, n = { x: 0, z: 0 }, o = {}, box = {}; let resc = false;
+  const ride = { others, bike, foot, traffic, fire, revs, needs, police, env: { revs: true, nails: true, wet: 0, help, assist, gearbox }, acc: 0, time: 0,
+    /** Where the player is: on foot, on a friend's bike, or on their own. */ get here() { return foot.away ? foot : bike; },
+    /** What the action button and its progress show now: { job, offer, gift, door }. */
+    task() {
+      const F = foot, P = needs.purse; if (F.away) return { job: F.job, offer: F.job ? null : F.offer(bike), gift: null, door: F.door(bike) }; const job = needs.job, gift = job || bike.crash ? null : needs.gift?.(); let offer = job || bike.crash ? null : needs.offer(bike);
+      const door = P && !job ? F.door(bike, police) : ''; if (!job && !offer && !gift && door && soft(bike)) offer = { kind: 'off' }; return { job, offer, gift, door };
+    },
     tick(inp, out) {
-      const ev = bike.events; ev.length = 0; bike.ownClutch = ride.env.gearbox === 'clutch'; if (inp.rescue && !resc && bike.crash === 0) rescue(bike, ride.env); resc = inp.rescue;
+      const ev = bike.events; ev.length = 0; if (foot.away) { afoot(inp, ev); if (out) for (const e of ev) out.push(e); return; }
+      { const use = inp.use && !foot.use, leave = inp.leave && !foot.leave; foot.use = Boolean(inp.use); foot.leave = Boolean(inp.leave); foot.resc = Boolean(inp.rescue); if (use || leave) { const T = ride.task(); if ((leave && T.door) || (use && T.offer?.kind === 'off')) { foot.off(bike); needs.held = true; ride.time += DT; if (out) for (const e of ev) out.push(e); return; } } }
+      bike.ownClutch = ride.env.gearbox === 'clutch'; if (inp.rescue && !resc && bike.crash === 0) rescue(bike, ride.env); resc = inp.rescue;
       const rain = rainAt(bike.s); ride.env.wet = damp(ride.env.wet, rain, rain > ride.env.wet ? 0.6 : 0.12, DT); bike.revIn = revs.step(bike, inp, ride.env.revs && !(needs.purse && police.near(bike)), fire); step(bike, inp, ride.env); needs.step(bike, inp, ride.env); fire.step(bike, ev); traffic.step(DT, bike, ev.some(e => e.type === 'horn'), others); ev.push(...traffic.events); ride.time += DT; contacts(); if (needs.purse) { police.step(bike, needs.purse, ev); needs.purse.step(bike, ev); } bike.parcel = Boolean(needs.purse?.parcel); if (out) for (const e of ev) out.push(e);
     },
     /** Feed any frame time; runs whole 60 Hz steps and returns the leftover fraction for smooth drawing. */
     advance(frame, inp, out, before) { ride.acc += Math.min(frame, 0.1); while (ride.acc >= DT - 1e-9) { before && before(); ride.tick(inp, out); ride.acc -= DT; } return Math.max(0, ride.acc / DT); } };
+  /** One step while the rider is off their own bike, which stands where they left it. */
+  function afoot(inp, ev) {
+    foot.step(bike, inp, needs.purse); needs.held = Boolean(inp.use); resc = Boolean(inp.rescue); const rain = rainAt(foot.s); ride.env.wet = damp(ride.env.wet, rain, rain > ride.env.wet ? 0.6 : 0.12, DT); mine.s = bike.s; mine.lat = bike.lat; traffic.step(DT, foot, false, [...others, mine]); ev.push(...traffic.events); ride.time += DT; needs.purse?.step(foot, ev);
+    if (foot.mode === 'walk' && !foot.job) for (const t of traffic.tuks) if (Math.abs(t.s - foot.s) < 6 + t.half && foot.d < 12) { const [w, l] = t.bus ? HALF.bus : HALF.tuk; place(t.s, t.lat, o); Object.assign(box, { x: o.x, z: o.z, h: o.h, w, l }); foot.clearOf(box); }
+  }
   function contacts() {
     if (bike.crash > 0 || bike.grace > 0) return; const sh = Math.sin(bike.h), ch = Math.cos(bike.h);
     const test = (s, lat, w, l, turn, kind, vs, thing) => { place(s, lat, o); box.x = o.x; box.z = o.z; box.h = o.h + turn; box.w = w; box.l = l; for (const f of [0.62, -0.55]) { const e = touch(box, bike.x + sh * f, bike.z + ch * f, 0.32, n); if (!e) continue; const vn = vs * (Math.sin(o.h) * n.x + Math.cos(o.h) * n.z), was = bike.crash; bounce(bike, n, e, kind, vn); if (kind === 'cow') thing.spook = 3; else if (bike.crash > was || vs) thing.cur *= 0.3; if (bike.crash) return; } };

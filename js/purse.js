@@ -5,7 +5,7 @@ import { roadDistance } from './roads.js';
 import { DT } from './physics.js';
 import { clamp, hash } from './math.js';
 
-export const PRICE = { litre: 320, patch: 400, cover: 1500, run: 2500, lapsed: 1500, noise: 500, card: 100, set: 2000 };
+export const PRICE = { litre: 320, patch: 400, cover: 1500, run: 2500, lapsed: 1500, noise: 500, card: 100, set: 2000, lift: 150 };
 export const START = 2500, FLOOR = -3000, CREDIT = 2.5, COVER = 45 * 60, SOON = 5 * 60; // rupees; the lowest a fine can take you; litres filled on credit; seconds of riding a policy lasts; when to warn
 export const rs = n => (n < 0 ? '\u2212' : '') + 'Rs\u00a0' + Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+$)/g, ',');
 const GIVES = ['food', 'guest', 'cover'], WHAT = ['Lunch packets', 'A box of tea', 'Spare parts', 'Clean linen', 'A birthday cake', 'Coconut sweets', 'School books', 'A clay pot'];
