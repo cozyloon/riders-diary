@@ -1,6 +1,6 @@
 # Riders' Diary
 
-A motorcycle road trip in the Sri Lankan hill country, for phone and desktop browsers. Every model, texture and sound is made in code. This is stage 5 of 8, with the wheel rescue: one motorcycle and its physics, two views with working mirrors, exhaust backfire, a lobby for two riders, and a connected map with a town, a beach, a jungle track and a lighthouse, where petrol runs out, tyres go flat, parcels earn money and the police check your papers.
+A motorcycle road trip in the Sri Lankan hill country, for phone and desktop browsers. Every model, texture and sound is made in code. This is stage 6 of 8: one motorcycle and its physics, two views with working mirrors, exhaust backfire, a lobby for two riders, and a connected map with a town, a beach, a jungle track and a lighthouse, where petrol runs out, tyres go flat, parcels earn money, the police check your papers, and you can get off, sit on a bench, wave and take photos for your ride diary.
 
 ## Run it
 
@@ -23,6 +23,8 @@ Then open the address it prints. Run the tests with `npm test` (Node 20 or newer
 | Headlight, indicators, horn | L, Z and X, H | Icons at the top |
 | Fill up, mend a tyre, carry a parcel, show papers, renew insurance, give petrol, ask for help | G when it is offered | The button that appears |
 | Get off, get on, get down | T | Get off / Get on button |
+| On foot: wave, sit down | Z, X | Wave, Sit |
+| Photo mode | O | Camera icon, or the pause menu when upright |
 | Map | M | Tap the round map |
 | Wallet | C | Tap the money |
 | Switch view | V | Eye icon |
@@ -40,6 +42,12 @@ The hill road runs from the start line through the tea estates and the village u
 - Wheel rescue: get off (T), take the flat wheel out (G) and carry it. Get on the back seat of a friend's stopped bike, ride to a tyre shop, have the wheel mended, ride back and put it in. Alone, a tuk-tuk takes you each way for Rs 150. R brings you back to your bike, and T puts a flat wheel back in.
 - On foot: W walks, A and D turn, S steps back. On a phone the left pad turns and the right pad walks.
 - Dogs may run after a slow bike for a while. The horn sends them off. Tuk-tuks and one bus use the tarred roads.
+
+## Photos and the ride diary
+
+Photo mode gives you a free camera up to about 22 m from the rider: drag to look, W A S D and Q E to move (Shift is faster), wheel or pinch to zoom, F or the names at the bottom to change the look, Space or the round button to take the picture, H to hide the buttons. Blur is there on medium and high quality. Riding alone, the world stands still; with friends it goes on.
+
+Pictures go into the ride diary with the place, the time, the distance ridden, the friends nearby and a note you can write. The diary holds 80 photos in this browser only: nothing is uploaded, and clearing the site's data removes them. Save to device keeps a copy.
 
 ## Money and the police
 
@@ -68,6 +76,8 @@ It uses Supabase Realtime broadcast and presence with the publishable key in `js
 - `js/terrain.js`, `town.js`, `props.js`, `flora.js`, `water.js`: the land, buildings, plants, stream and sea
 - `js/needs.js`, `gifts.js`: petrol and tyres, and petrol from a friend
 - `js/purse.js`, `police.js`, `cards.js`: money and parcels, checkpoints, and the postcards
+- `js/photo.js`, `snap.js`, `diary.js`: photo mode, its looks and limits, and the diary
+- `js/foot.js`, `gait.js`, `bench.js`: on foot, the wheel rescue, and where people can sit
 - `js/map.js`: the small map and the whole one
 - `js/revs.js`: the rider playing with the throttle at a standstill
 - `js/backfire.js`, `flame.js`, `pop.js`: when the exhaust pops, how it looks and how it sounds
