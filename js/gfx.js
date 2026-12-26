@@ -37,6 +37,8 @@ if (uPop.w > .002) { vec3 pl = uPop.xyz - vW; float d2 = dot(pl, pl); if (d2 < 3
 if (uNight > .01) for (int i = 0; i < 6; i++) { if (uLamp[i].w <= 0.) continue; vec3 pl = uLamp[i].xyz - vW; float d2 = dot(pl, pl); if (d2 > 576.) continue; float k = 1. - d2/576.; reflectedLight.directDiffuse += diffuseColor.rgb*vec3(1., .69, .38)*uLamp[i].w*k*k*(max(dot(normal, (viewMatrix*vec4(pl, 0.)).xyz)/sqrt(d2 + .01), 0.)*.85 + .15)/(6. + d2)*.32; }
 if (uTunL.x > 0.) { vec3 q = vW - uTun.xyz; float cs = cos(uTun.w), sn = sin(uTun.w), along = abs(q.x*sn + q.z*cs), across = abs(q.x*cs - q.z*sn); if (along < uTunL.x && across < uTunL.y && q.y < uTunL.z) { float e = uTunL.x - along, k = mix(1., .055, smoothstep(-1., 8., e)); reflectedLight.indirectDiffuse *= k; reflectedLight.indirectSpecular *= k; } }`;
 let nextId = 0;
+/** Headlights are set for the road, which they meet at a shallow angle. Whatever stands up and faces them would burn white, so there the light is eased off; the ground keeps all of it. */
+const SPOT = 'getSpotLightInfo( spotLight, geometryPosition, directLight );', TAME = stands => ' { float e = max(directLight.color.r, max(directLight.color.g, directLight.color.b)), o = e - 1.2; if (o > 0.) directLight.color *= mix((1.2 + o/(1. + o/2.))/e, 1., ' + (stands ? '0.' : 'smoothstep(.55, .9, dot(geometryNormal, viewMatrix[1].xyz))') + '); }';
 /** Standard material with small GLSL hooks. key must be unique per hook set, so programs are shared correctly. */
 export function mat(params = {}, h = {}) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.9, ...params }), id = 'hc-' + (h.key || nextId++);
@@ -55,6 +57,7 @@ export function mat(params = {}, h = {}) {
     if (h.key && (h.key === 'body' || h.key.startsWith('mc'))) { // shadows of trees race over a moving bike: smear them along the way it goes, as a camera would, or they flicker
       s.uniforms.uSmear ||= SMEAR; f = f.replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + SMEARED).replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directionalShadowMap\[ i \], directionalLightShadow\.shadowMapSize, directionalLightShadow\.shadowIntensity, directionalLightShadow\.shadowBias, directionalLightShadow\.shadowRadius, vDirectionalShadowCoord\[ i \] \)/, 'smeared( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )'));
     }
+    f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin).replace(SPOT, SPOT + TAME(h.key && (h.key === 'body' || h.key.startsWith('mc'))));
     s.vertexShader = v; s.fragmentShader = f;
   };
   return m;
