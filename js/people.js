@@ -3,6 +3,7 @@ import { THREE, lin } from './gfx.js';
 import { vol, meshVolumes, ball, join } from './sdf.js';
 import { makeRig } from './rig.js';
 import { lerp, damp } from './math.js';
+import { JACKET, HELMET, SKIN as TONE, tidy } from './looks.js';
 
 export const B = { hips: 0, spine: 1, chest: 2, neck: 3, head: 4, shL: 5, elL: 6, wrL: 7, shR: 8, elR: 9, wrR: 10, hiL: 11, knL: 12, anL: 13, hiR: 14, knR: 15, anR: 16 };
 const both = (l, r = p => [-p[0], p[1], p[2]]) => [...l, ...l.map(r)];
@@ -19,8 +20,10 @@ export const LOOKS = {
 };
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
-function sculpt(kind, coarse) {
-  const L = LOOKS[kind], J = kind === 'rider' ? RIDE : STAND, sk = SKIN[L.skin], f = L.fem ? 0.9 : 1, cloth = L.shirt || L.top, V = [], C = (b, a, c, r0, r1, col, o) => V.push(vol(b, a, c, r0, r1, col, { m: kind === 'rider' && (b < 3 && b > 0 || b === 5 || b === 6 || b === 8 || b === 9) ? 1.25 : 1, k: 0.02, bias: 0.004, ...o })), K = (b, a, c, r0, r1, o) => V.push(vol(b, a, c, r0, r1, sk, o));
+/** The dress of a player: see looks.js. */
+function dressed(look) { const o = tidy(look), [a, b] = JACKET[o.jacket].map(lin), t = o.gear; return { ...LOOKS.rider, style: t, fem: o.who === 'f' ? 1 : 0, skin: TONE[o.skin], shirt: a, trim: b, helmet: lin(HELMET[o.helmet]), stripe: b, shorts: lin(t === 'town' ? '#2f3f5c' : t === 'trail' ? '#3a3d40' : '#232527'), glove: lin(t === 'town' ? '#5b3d26' : '#1b1b1c'), shoe: lin(t === 'town' ? '#4a3020' : '#1d1b19') }; }
+function sculpt(kind, coarse, look) {
+  const L = kind === 'rider' ? dressed(look) : LOOKS[kind], ride = L.style, open = ride === 'town', jk = open ? 1 : 1.25, J = kind === 'rider' ? RIDE : STAND, sk = SKIN[L.skin], f = L.fem ? 0.9 : 1, cloth = L.shirt || L.top, V = [], C = (b, a, c, r0, r1, col, o) => V.push(vol(b, a, c, r0, r1, col, { m: kind === 'rider' && (b < 3 && b > 0 || b === 5 || b === 6 || b === 8 || b === 9) ? jk : 1, k: 0.02, bias: 0.004, ...o })), K = (b, a, c, r0, r1, o) => V.push(vol(b, a, c, r0, r1, sk, o));
   const up = new THREE.Vector3(...J[2]).sub(new THREE.Vector3(...J[0])).normalize(), T = (p, x, y, z) => { const s = [0, -up.z, up.y]; return [p[0] + x, p[1] + up.y * y + s[1] * z, p[2] + up.z * y + s[2] * z]; }; // torso frame: x across, y along the spine, z to the front
   // torso and clothes
   C(0, T(J[0], 0, -0.02, 0), T(J[0], 0, 0.05, 0), 0.118 * f, 0.112 * f, L.shorts || L.skirt, { wide: 1.32, deep: 0.98, k: 0.05 });
@@ -30,6 +33,7 @@ function sculpt(kind, coarse) {
   C(2, T(J[2], 0.1, 0.13, -0.02), T(J[2], -0.1, 0.13, -0.02), 0.056 * f, 0.056 * f, cloth, { k: 0.05 });
   if (kind === 'rider') { // riding jacket: collar, chest panel, armour at the shoulders
     C(3, add(J[3], [0, -0.035, -0.012]), add(J[3], [0, 0.012, 0]), 0.07 * f, 0.062 * f, L.shirt.map(v => v * 0.7), { k: 0.02 }); C(2, T(J[2], 0, 0.1, -0.115), T(J[2], 0, -0.02, -0.105), 0.055, 0.045, cloth, { wide: 1.5, deep: 0.5, k: 0.03 }); C(0, T(J[0], 0, 0.055, 0), T(J[0], 0, 0.085, 0), 0.122 * f, 0.122 * f, L.shirt.map(v => v * 0.75), { wide: 1.3, deep: 0.98, k: 0.012, bias: 0.006 });
+    if (L.fem) C(0, T(J[0], 0, 0, -0.012), T(J[0], 0, -0.03, 0), 0.114, 0.112, L.shorts, { wide: 1.4, deep: 0.98, k: 0.05 }); if (open) { C(3, add(J[3], [0, -0.022, 0.004]), add(J[3], [0, 0.012, 0.01]), 0.074 * f, 0.064 * f, L.trim, { m: 1, k: 0.01, bias: 0.012, fold: 0.0015 }); C(2, add(J[3], [0.012, -0.05, 0.062]), add(J[3], [-0.012, -0.05, 0.062]), 0.019, 0.019, L.trim, { m: 1, k: 0.012, bias: 0.01 }); } // a scarf
   }
   K(3, add(J[3], [0, -0.03, -0.01]), add(J[4], [0, 0.02, 0]), 0.052 * f, 0.048 * f, { k: 0.03 });
   // limbs
@@ -52,7 +56,8 @@ function sculpt(kind, coarse) {
   if (L.basket) { const br = lin('#a87b42'); V.push(vol(2, [0, 1.36, -0.23], [0, 1.02, -0.215], 0.15, 0.105, br, { m: 1, k: 0.01, fold: 0.003, bias: 0.01 }), vol(2, [0, 1.42, -0.23], [0, 1.47, -0.23], 0.13, 0.12, lin('#6f9a3a'), { m: 3, k: 0.03 })); C(4, [0, 1.655, 0.05], [0, 1.4, -0.12], 0.014, 0.014, br, { k: 0.005 }); }
   // trim is meshed on its own, so its edges stay crisp: shoulder armour
   const TR = []; if (kind === 'rider') for (const s of [0, 1]) { const sh = J[5 + s * 3], el = J[6 + s * 3], hi = J[11 + s * 3], kn = J[12 + s * 3], an = J[13 + s * 3], x = s ? -1 : 1, Z = (b, a, c, r0, r1, col, o) => TR.push(vol(b, a, c, r0, r1, col, { m: 1, k: 0.01, ...o }));
-    Z(5 + s * 3, add(sh, [x * 0.012, 0.022, 0]), add(mix(sh, el, 0.2), [x * 0.01, 0.006, 0]), 0.066, 0.058, L.trim); }
+    if (ride === 'trail') { Z(12 + s * 3, add(kn, [0, 0.03, 0.03]), add(mix(kn, an, 0.3), [0, 0.01, 0.03]), 0.062, 0.05, L.trim, { deep: 0.9 }); if (!s) { const gc = lin('#1f2123'), zc = L.fem ? 0.022 : 0; for (const q of [1, -1]) Z(2, T(J[2], q * 0.048, 0.09, 0.082 + zc * 0.5), T(J[2], q * 0.046, 0.0, 0.094 + zc), 0.062, 0.058, gc, { wide: 1.1, deep: 0.55, k: 0.03, m: 4 }); Z(2, T(J[2], 0, -0.03, 0.092), T(J[2], 0, -0.09, 0.09), 0.066, 0.05, gc, { wide: 1.3, deep: 0.5, k: 0.02, m: 4 }); Z(2, T(J[2], 0.045, 0.085, 0.112 + zc), T(J[2], -0.045, 0.085, 0.112 + zc), 0.014, 0.014, L.trim, { deep: 0.6, m: 4 }); Z(2, T(J[2], 0, 0.1, -0.1), T(J[2], 0, -0.07, -0.098), 0.07, 0.048, gc, { wide: 1.35, deep: 0.5, k: 0.02, m: 4 }); } }
+    if (ride !== 'town') Z(5 + s * 3, add(sh, [x * 0.012, 0.022, 0]), add(mix(sh, el, 0.2), [x * 0.01, 0.006, 0]), 0.066, 0.058, L.trim); }
   const body = meshVolumes(V, coarse ? (kind === 'rider' ? 0.016 : 0.023) : 0.0125, { skin: 0.022 });
 
   // head at a finer resolution, facing +z
@@ -65,18 +70,24 @@ function sculpt(kind, coarse) {
     const S2 = [], q2 = (a, c, r0, r1, col, o) => S2.push(vol(4, add(h, a), add(h, c), r0, r1, col, { m: 4, k: 0.02, ...o })); q2([0, 0.098, -0.022], [0, 0.104, 0.006], 0.129, 0.127, L.helmet, { wide: 0.97, k: 0.03 }); q2([0, 0.03, -0.03], [0, 0.022, 0.012], 0.106, 0.103, L.helmet, { wide: 1.02, k: 0.05 });
     for (const s of [1, -1]) q2([s * 0.09, 0.022, 0.01], [s * 0.036, 0.006, 0.102], 0.04, 0.036, L.helmet, { k: 0.035 }); q2([0.034, 0.004, 0.102], [-0.034, 0.004, 0.102], 0.036, 0.036, L.helmet, { k: 0.035 });
     S2.push(vol(4, add(h, [0.05, 0.093, 0.125]), add(h, [-0.05, 0.093, 0.125]), 0.05, 0.05, sk, { cut: true, k: 0.005 })); for (const s of [1, -1]) S2.push(vol(4, add(h, [s * 0.055, 0.093, 0.105]), add(h, [s * 0.135, 0.097, 0.03]), 0.05, 0.032, sk, { cut: true, k: 0.005 })); for (const s of [0.02, -0.02]) S2.push(vol(4, add(h, [s, 0.002, 0.15]), add(h, [s * 1.5, 0.004, 0.147]), 0.007, 0.006, sk, { cut: true, k: 0.004 }));
-    const S3 = [], q3 = (a, c, r0, r1, o) => S3.push(vol(4, add(h, a), add(h, c), r0, r1, L.stripe, { m: 4, k: 0.01, ...o })); q3([0, 0.2, -0.105], [0, 0.224, -0.02], 0.024, 0.026, { wide: 1.5, deep: 0.36 }); q3([0, 0.224, -0.02], [0, 0.205, 0.075], 0.026, 0.03, { wide: 1.6, deep: 0.36 }); q3([0, 0.182, 0.085], [0, 0.192, 0.158], 0.052, 0.046, { wide: 1.65, deep: 0.13, k: 0.02 });
+    const S3 = [], q3 = (a, c, r0, r1, o) => S3.push(vol(4, add(h, a), add(h, c), r0, r1, L.stripe, { m: 4, k: 0.01, ...o })); if (!open) q3([0, 0.2, -0.105], [0, 0.224, -0.02], 0.024, 0.026, { wide: 1.5, deep: 0.36 }); q3([0, 0.224, -0.02], [0, 0.205, 0.075], 0.026, 0.03, { wide: 1.6, deep: 0.36 }); if (ride === 'trail') q3([0, 0.182, 0.085], [0, 0.192, 0.158], 0.052, 0.046, { wide: 1.65, deep: 0.13, k: 0.02 }); else if (open) q3([0, 0.165, 0.09], [0, 0.15, 0.135], 0.045, 0.035, { wide: 1.9, deep: 0.14, k: 0.02 });
     const visor = ball(4, add(h, [0, 0.094, 0.004]), 0.1262, () => [0.012, 0.014, 0.018], 5); for (let i = 0; i < visor.P.length; i += 3) visor.P[i] = (visor.P[i] - h[0]) * 0.95 + h[0]; const nk = [vol(3, add(h, [0, -0.07, -0.012]), add(h, [0, 0.01, -0.01]), 0.05, 0.052, L.shirt.map(v => v * 0.5), { m: 1, k: 0.02 })];
-    var parts = [meshVolumes(S2, coarse ? 0.009 : 0.006, { skin: 0.02 }), meshVolumes(S3, coarse ? 0.0085 : 0.006, { skin: 0.02 }), meshVolumes(nk, 0.014, { skin: 0.02 }), visor];
+    const plait = L.fem ? [vol(4, add(h, [0, -0.01, -0.105]), add(h, [0, -0.1, -0.135]), 0.032, 0.028, hair, { m: 2, k: 0.015 }), vol(3, add(h, [0.004, -0.1, -0.135]), add(h, [-0.004, -0.19, -0.165]), 0.027, 0.016, hair, { m: 2, k: 0.012 })] : null;
+    if (open) { // open-face helmet with a small peak: the face shows, held by a strap under the chin
+      const S4 = [], q4 = (a, c, r0, r1, col, o) => S4.push(vol(4, add(h, a), add(h, c), r0, r1, col, { m: 4, k: 0.02, ...o })); q4([0, 0.1, -0.024], [0, 0.108, -0.008], 0.119, 0.117, L.helmet, { wide: 0.97, k: 0.03 }); q4([0, 0.035, -0.045], [0, 0.03, -0.03], 0.096, 0.092, L.helmet, { wide: 1.02, k: 0.05 });
+      S4.push(vol(4, add(h, [0, 0.075, 0.125]), add(h, [0, -0.05, 0.12]), 0.094, 0.11, sk, { cut: true, k: 0.006 })); for (const s of [1, -1]) S4.push(vol(4, add(h, [s * 0.07, 0.06, 0.075]), add(h, [s * 0.075, -0.06, 0.06]), 0.045, 0.06, sk, { cut: true, k: 0.006 }), vol(4, add(h, [s * 0.083, 0.03, -0.005]), add(h, [s * 0.045, -0.012, 0.03]), 0.007, 0.007, L.shoe, { m: 1, k: 0.004 }));
+      var parts = [meshVolumes(H.filter(v => v.m !== 2 || v.ra < 0.05), coarse ? 0.0085 : 0.006, { skin: 0.02 }), meshVolumes(S4, coarse ? 0.009 : 0.006, { skin: 0.02 }), meshVolumes(S3, coarse ? 0.0085 : 0.006, { skin: 0.02 })];
+    } else parts = [meshVolumes(S2, coarse ? 0.009 : 0.006, { skin: 0.02 }), meshVolumes(S3, coarse ? 0.0085 : 0.006, { skin: 0.02 }), meshVolumes(nk, 0.014, { skin: 0.02 }), visor]; if (plait) parts.push(meshVolumes(plait, coarse ? 0.0105 : 0.007, { skin: 0.02 }));
   } else { G([0, 0.112, -0.03], [0, 0.112, -0.035], 0.0905, 0.09, hair, { wide: 0.95, k: 0.006 }); H.push(vol(4, add(h, [0, 0.085, 0.085]), add(h, [0, 0.03, 0.07]), 0.058, 0.075, sk, { cut: true, k: 0.004 }));
     const face = H.filter(v => !(v.m === 2 && v.ra > 0.05) && !(v.cut && v.k === 0.004)), hr = H.filter(v => (v.m === 2 && v.ra > 0.05) || (v.cut && v.k === 0.004)); if (L.fem) hr.push(vol(4, add(h, [0, 0.07, -0.13]), add(h, [0, 0.055, -0.135]), 0.042, 0.04, hair, { m: 2, k: 0.02 })); if (L.scarf) { hr.length = 0; hr.push(vol(4, add(h, [0, 0.115, -0.022]), add(h, [0, 0.115, -0.03]), 0.097, 0.096, L.scarf, { m: 1, fold: 0.002 }), vol(4, add(h, [0, 0.06, -0.1]), add(h, [0, -0.08, -0.11]), 0.05, 0.075, L.scarf, { m: 1, k: 0.05, deep: 0.5, fold: 0.003 }), vol(4, add(h, [0, 0.075, 0.085]), add(h, [0, 0.03, 0.07]), 0.062, 0.08, sk, { cut: true, k: 0.004 })); }
     parts = [meshVolumes(face, coarse ? (kind === 'rider' ? 0.0085 : 0.0105) : 0.006, { skin: 0.02 }), meshVolumes(hr, coarse ? 0.0105 : 0.0065, { skin: 0.02 })]; }
-  if (kind !== 'rider') for (const s of [1, -1]) parts.push(ball(4, add(h, [s * 0.031, 0.0825, 0.0755]), 0.0118, p => (p[2] > 0.72 ? [0.012, 0.008, 0.006] : [0.3, 0.26, 0.22])));
+  if (kind !== 'rider' || open) for (const s of [1, -1]) parts.push(ball(4, add(h, [s * 0.031, 0.0825, 0.0755]), 0.0118, p => (p[2] > 0.72 ? [0.012, 0.008, 0.006] : [0.3, 0.26, 0.22])));
   if (TR.length) parts.push(meshVolumes(TR, coarse ? 0.014 : 0.0105, { skin: 0.02 })); return { geo: join([body, ...parts]), J };
 }
-const cache = {};
-export function makePerson(kind, coarse = false) {
-  const c = cache[kind] || (cache[kind] = sculpt(kind, coarse)), R = makeRig(c.geo, c.J); R.kind = kind; return R;
+const cache = {}, worn = []; // the last few outfits stay ready, so changing back is instant
+export function makePerson(kind, coarse = false, look = null) {
+  const key = kind === 'rider' ? 'rider.' + Object.values(tidy(look)).slice(0, 5).join('.') : kind, c = cache[key] || (cache[key] = sculpt(kind, coarse, look)), R = makeRig(c.geo, c.J); R.kind = kind; R.key = key;
+  if (kind === 'rider') { const i = worn.indexOf(key); if (i >= 0) worn.splice(i, 1); worn.push(key); if (worn.length > 10) { const old = worn.shift(); cache[old].geo.dispose(); delete cache[old]; } } return R;
 }
 
 const E = new THREE.Euler(), q = () => new THREE.Quaternion(), v = () => new THREE.Vector3(), tQ = q(), P = v(), pole = v(), H1 = v();

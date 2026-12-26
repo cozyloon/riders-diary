@@ -15,6 +15,7 @@
 <canvas id="view" aria-label="Riders' Diary game view"></canvas>
 <div id="fade"></div>
 
+<div id="tags" aria-hidden="true"></div>
 <div id="hud" hidden>
   <div id="trip"><b id="odo">0.0</b><span>km</span><span id="place"></span></div>
   <button id="pauseBtn" class="icon" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
@@ -24,6 +25,7 @@
     <div id="revs"><i></i></div>
   </div>
   <div id="ign"><button data-k="key" id="bKey" aria-label="Key"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4.5"/><path d="M12.5 12H22M18 12v4"/></svg><span>Key</span></button><button data-k="kill" id="bKill" aria-label="Kill switch"><svg viewBox="0 0 24 24"><path d="M12 3v8M6.5 7a8 8 0 1 0 11 0"/></svg><span>Kill</span></button><button data-k="start" id="bStart" aria-label="Start the engine"><span>Start</span></button></div>
+  <ul id="riders" aria-label="Friends"></ul><p id="net" role="status"></p>
   <div id="prompt" aria-live="polite"></div>
   <div id="feed" aria-live="polite"></div>
   <div id="coach" hidden><p></p><ol></ol><button id="skip" class="text">Skip lesson</button></div>
@@ -40,7 +42,7 @@
 
 <main id="menu" class="screen" hidden>
   <div class="title"><h1>Riders&rsquo; Diary</h1><p class="lead">A motorcycle, a full tank and the hill country. Turn the key and see where the road goes.</p></div>
-  <nav><button id="start" class="main">Ride</button><button data-open="practice">Riding lesson</button><button data-open="how">Controls</button><button data-open="settings">Settings</button></nav>
+  <nav><button id="start" class="main">Ride</button><button data-open="friends">Ride with friends</button><button data-open="garage">Rider and bike</button><button data-open="practice">Riding lesson</button><button data-open="how">Controls</button><button data-open="settings">Settings</button></nav>
 </main>
 
 <section id="panel" class="screen" role="dialog" aria-modal="true" hidden><div class="sheet"><button id="close" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="body"></div></div></section>

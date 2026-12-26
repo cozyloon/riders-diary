@@ -45,19 +45,25 @@ export function makeTraffic() {
   const tuks = TUKTUKS.map((t, i) => ({ ...t, lat: t.dir > 0 ? -1.35 : 1.4, cur: 0, id: i, horn: 0, honk: false, pace: 8.5 + hash(i, 9) * 3, n: 0 })), p = {};
   return {
     cows, tuks,
-    /** scare: the rider's horn sounded this step. */
-    step(dt, b, scare) {
+    far: false, /** true while another player's game is moving the traffic: ours only fills in between their reports */
+    pack: () => [...tuks.flatMap(t => [+t.s.toFixed(1), +t.cur.toFixed(1)]), ...cows.flatMap(c => [+c.lat.toFixed(2), +c.v.toFixed(2), c.spook > 0 ? 1 : 0])],
+    /** Take a report. Small differences are eased away in step(). */
+    apply(a) { if (!Array.isArray(a) || a.length !== tuks.length * 2 + cows.length * 3 || !a.every(Number.isFinite)) return; let i = 0; for (const t of tuks) { const s = a[i++]; t.cur = a[i++]; t.err = s - t.s; if (Math.abs(t.err) > 12) { t.s = s; t.err = 0; } } for (const c of cows) { c.err = a[i++] - c.lat; c.v = a[i++]; c.spook = a[i++] ? 1 : 0; if (Math.abs(c.err) > 3) { c.lat += c.err; c.err = 0; } if (Math.abs(c.v) > 0.1) c.face = Math.sign(c.v); } },
+    /** scare: the rider's horn sounded this step. others: friends' bikes { s, lat, v, scare }. */
+    step(dt, b, scare, others = []) {
+      if (this.far) { for (const t of tuks) { const e = (t.err || 0) * Math.min(1, dt * 4); t.err = (t.err || 0) - e; t.s += t.cur * dt + e; t.horn -= dt; const gap = (b.s - t.s) * t.dir; if (gap > 0 && gap < 6 && Math.abs(b.lat - t.lat) < 1.4 && t.horn <= 0) { t.horn = 5; t.honk = true; } } for (const c of cows) { const e = (c.err || 0) * Math.min(1, dt * 4); c.err = (c.err || 0) - e; c.lat += c.v * dt + e; } return; }
+      const all = others.length ? [b, ...others] : [b], near1 = s => { let n = 1e9; for (const r of all) n = Math.min(n, Math.abs(r.s - s)); return n; };
       for (const c of cows) {
-        const d = Math.abs(c.s - b.s); if (d > 110) continue; c.t += dt; if (scare && d < 34) c.spook = 3.5; c.spook = Math.max(0, c.spook - dt);
+        if (near1(c.s) > 110) continue; c.t += dt; if (scare && Math.abs(c.s - b.s) < 34) c.spook = 3.5; for (const o of others) if (o.scare && Math.abs(c.s - o.s) < 34) c.spook = 3.5; c.spook = Math.max(0, c.spook - dt);
         if (c.range) c.goal = c.spook ? Math.sign(c.home) * 3.6 : c.home - Math.sign(c.home) * c.range * (0.5 - 0.5 * Math.cos(c.t * 0.42)); else if (c.spook) c.goal = Math.sign(c.home) * 3.6; else c.goal = c.home;
         const want = clamp((c.goal - c.lat) * 2, -1, 1) * (c.spook ? 1.8 : 0.75); c.v = damp(c.v, Math.abs(c.goal - c.lat) < 0.05 ? 0 : want, 4, dt); c.lat += c.v * dt; if (Math.abs(c.v) > 0.1) c.face = Math.sign(c.v);
       }
       for (const t of tuks) {
-        const gap = (b.s - t.s) * t.dir, near = Math.abs(b.lat - t.lat) < 1.4, block = gap > 0 && gap < 6 + Math.abs(t.cur) * 1.3 && near;
+        const block = all.some(r => { const gap = (r.s - t.s) * t.dir; return gap > 0 && gap < 6 + Math.abs(t.cur) * 1.3 && Math.abs(r.lat - t.lat) < 1.4; });
         let slow = 1 - 0.5 * smooth(1 / 70, 1 / 20, Math.abs(at(t.s + t.dir * 8, p).k)); for (const c of cows) { const g = (c.s - t.s) * t.dir; if (g > 0 && g < 14 && Math.abs(c.lat - t.lat) < 1.7) slow = 0; } for (const o of tuks) if (o !== t && o.dir === t.dir) { const g = (o.s - t.s) * t.dir; if (g > 0 && g < 9) slow = Math.min(slow, 0.5); }
         t.cur = damp(t.cur, block ? 0 : t.dir * t.pace * slow, block ? 3.2 : 1.1, dt); t.s += t.cur * dt; t.horn -= dt; if (block && t.horn <= 0) { t.horn = 5; t.honk = true; }
         // far away and out of sight: come round again from the other direction of travel
-        if (Math.abs(t.s - b.s) > 260 || t.s < 8 || t.s > LENGTH - 30) { t.n++; const from = b.s - t.dir * lerp(170, 240, hash(t.id, t.n, 4)); t.s = from > 20 && from < LENGTH - 40 ? from : clamp(b.s + t.dir * 200, 12, LENGTH - 34); t.cur = t.dir * t.pace; if (Math.abs(t.s - b.s) < 130) t.s = -999; if (t.s === -999) { t.s = t.dir > 0 ? 9 : LENGTH - 31; } }
+        if (near1(t.s) > 260 || t.s < 8 || t.s > LENGTH - 30) { t.n++; const from = b.s - t.dir * lerp(170, 240, hash(t.id, t.n, 4)); t.s = from > 20 && from < LENGTH - 40 ? from : clamp(b.s + t.dir * 200, 12, LENGTH - 34); t.cur = t.dir * t.pace; if (near1(t.s) < 130) t.s = -999; if (t.s === -999) { t.s = t.dir > 0 ? 9 : LENGTH - 31; } }
       }
     },
   };

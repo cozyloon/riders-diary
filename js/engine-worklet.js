@@ -3,10 +3,11 @@ class Engine extends AudioWorkletProcessor {
   static get parameterDescriptors() { return [{ name: 'rpm', defaultValue: 0, minValue: 0, maxValue: 16000, automationRate: 'k-rate' }, { name: 'load', defaultValue: 0, minValue: -1, maxValue: 1, automationRate: 'k-rate' }, { name: 'on', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }]; }
   constructor(o) {
     super(); const s = o.processorOptions || {}; this.fire = s.fire || [0]; this.tone = s.tone || { bore: 1, pipe: 0.0088, rasp: 0.5, thump: 1 }; this.ph = 0; this.r = 0; this.ld = 0; this.g = 0; this.pulses = []; this.seed = 1234567;
-    this.N = 4096; this.buf = new Float32Array(this.N); this.box = new Float32Array(this.N); this.w = 0; this.lp = 0; this.lp2 = 0; this.dc = 0; this.px = 0; this.nz = 0; this.mech = 0; this.hb = 0; this.lo = 0;
+    this.port.onmessage = () => { this.gone = true; }; this.N = 4096; this.buf = new Float32Array(this.N); this.box = new Float32Array(this.N); this.w = 0; this.lp = 0; this.lp2 = 0; this.dc = 0; this.px = 0; this.nz = 0; this.mech = 0; this.hb = 0; this.lo = 0;
   }
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 1073741823.5 - 1; }
   process(_, outs, P) {
+    if (this.gone) return false;
     const out = outs[0][0], n = out.length, T = this.tone, sr = sampleRate, rpm = P.rpm[0], load = P.load[0], on = P.on[0], F = this.fire, N = this.N;
     for (let i = 0; i < n; i++) {
       this.r += (rpm - this.r) * 0.0012; this.ld += (load - this.ld) * 0.0015; this.g += (on - this.g) * 0.002; if (this.r < 40 && on < 0.5) { out[i] = 0; continue; }

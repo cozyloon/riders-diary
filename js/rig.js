@@ -5,9 +5,9 @@ const V = () => new THREE.Vector3(), X = V(), Y = V(), Z = V(), D = V(), A = V()
 
 let bodyM = null; export const flap = { value: 0 }, trim = { value: new THREE.Color('#c23a16') };
 /** One material for every living thing. hide = { value: height } makes a private copy that is cut off above that height, for first person. aM: 0 skin, 1 cloth, 2 hair, 3 fur, 4 gloss, 5 eye. */
-export function bodyMaterial(hide) {
+export function bodyMaterial(hide, hot = trim) {
   if (bodyM && !hide) return bodyM; const m = mat({ vertexColors: true, roughness: 0.7 }, {
-    key: 'body', uniforms: { uFlap: flap, uTrim: trim, uHide: hide || { value: 99 } }, vHead: 'attribute float aM; uniform float uFlap; varying float vM; varying vec3 vR;', vPos: 'vM = aM; vR = position; { float c = step(.5, aM)*step(aM, 1.5); transformed += normal*c*uFlap*(sin(position.y*31. + uTime*23. + position.x*17.)*.0045 + sin(position.y*13. - uTime*15.)*.004); }',
+    key: 'body', uniforms: { uFlap: flap, uTrim: hot, uHide: hide || { value: 99 } }, vHead: 'attribute float aM; uniform float uFlap; varying float vM; varying vec3 vR;', vPos: 'vM = aM; vR = position; { float c = step(.5, aM)*step(aM, 1.5); transformed += normal*c*uFlap*(sin(position.y*31. + uTime*23. + position.x*17.)*.0045 + sin(position.y*13. - uTime*15.)*.004); }',
     fHead: 'uniform vec3 uTrim; uniform float uHide; varying float vM; varying vec3 vR; vec3 bN; float bR; float h3(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y)*p.z); }',
     fColor: /* glsl */`if (vR.y > uHide) discard; { float m = floor(vM + .5); vec3 c = diffuseColor.rgb; vec4 a = texture2D(uNoise, vR.xy*1.9 + vR.z*1.3), b = texture2D(uNoise, vR.zy*6.1 + vR.x*4.7); bN = vec3(0.);
       if (m < .5) { c *= .90 + .22*a.r; c *= mix(vec3(1.), vec3(1.10,.93,.90), b.g*.5); bR = mix(.46,.62,b.b); bN = (b.rgb - .5)*.10; }

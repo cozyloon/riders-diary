@@ -10,19 +10,27 @@ import { makeRevs } from './revs.js';
 
 export const idle = () => ({ throttle: 0, front: 0, rear: 0, clutch: 0, steer: 0, key: false, start: false, kill: false, up: false, down: false, light: false, left: false, right: false, horn: false, rescue: false, wheelie: false, stoppie: false });
 export function makeRide({ bike: id = 'supermoto400', help = 0.6, assist = 0, gearbox = 'auto', s, lat, dice } = {}) {
-  const bike = makeBike(BIKES[id], s, lat), traffic = makeTraffic(), fire = makeBackfire(BIKES[id], dice), revs = makeRevs(BIKES[id], dice), n = { x: 0, z: 0 }, o = {}, box = {}; let resc = false;
-  const ride = { bike, traffic, fire, revs, env: { revs: true, wet: 0, help, assist, gearbox }, acc: 0, time: 0,
+  const bike = makeBike(BIKES[id], s, lat), traffic = makeTraffic(), fire = makeBackfire(BIKES[id], dice), revs = makeRevs(BIKES[id], dice), others = [], n = { x: 0, z: 0 }, o = {}, box = {}; let resc = false;
+  const ride = { others, bike, traffic, fire, revs, env: { revs: true, wet: 0, help, assist, gearbox }, acc: 0, time: 0,
     tick(inp, out) {
       const ev = bike.events; ev.length = 0; bike.ownClutch = ride.env.gearbox === 'clutch'; if (inp.rescue && !resc && bike.crash === 0) rescue(bike, ride.env); resc = inp.rescue;
-      const rain = rainAt(bike.s); ride.env.wet = damp(ride.env.wet, rain, rain > ride.env.wet ? 0.6 : 0.12, DT); bike.revIn = revs.step(bike, inp, ride.env.revs, fire); step(bike, inp, ride.env); fire.step(bike, ev); traffic.step(DT, bike, ev.some(e => e.type === 'horn')); ride.time += DT; contacts(); if (out) for (const e of ev) out.push(e);
+      const rain = rainAt(bike.s); ride.env.wet = damp(ride.env.wet, rain, rain > ride.env.wet ? 0.6 : 0.12, DT); bike.revIn = revs.step(bike, inp, ride.env.revs, fire); step(bike, inp, ride.env); fire.step(bike, ev); traffic.step(DT, bike, ev.some(e => e.type === 'horn'), others); ride.time += DT; contacts(); if (out) for (const e of ev) out.push(e);
     },
     /** Feed any frame time; runs whole 60 Hz steps and returns the leftover fraction for smooth drawing. */
     advance(frame, inp, out, before) { ride.acc += Math.min(frame, 0.1); while (ride.acc >= DT - 1e-9) { before && before(); ride.tick(inp, out); ride.acc -= DT; } return Math.max(0, ride.acc / DT); } };
   function contacts() {
     if (bike.crash > 0 || bike.grace > 0) return; const sh = Math.sin(bike.h), ch = Math.cos(bike.h);
     const test = (s, lat, w, l, turn, kind, vs, thing) => { place(s, lat, o); box.x = o.x; box.z = o.z; box.h = o.h + turn; box.w = w; box.l = l; for (const f of [0.62, -0.55]) { const e = touch(box, bike.x + sh * f, bike.z + ch * f, 0.32, n); if (!e) continue; const vn = vs * (Math.sin(o.h) * n.x + Math.cos(o.h) * n.z), was = bike.crash; bounce(bike, n, e, kind, vn); if (kind === 'cow') thing.spook = 3; else if (bike.crash > was || vs) thing.cur *= 0.3; if (bike.crash) return; } };
+    for (const f of others) if (f.solid) nudge(f, sh, ch); if (bike.crash) return;
     for (const c of traffic.cows) if (Math.abs(c.s - bike.s) < 6 && bike.d < 12) test(c.s, c.lat, 1.05, 0.34, 0, 'cow', 0, c);
     for (const t of traffic.tuks) if (Math.abs(t.s - bike.s) < 7 && bike.d < 12) test(t.s, t.lat, 0.63, 1.3, 0, 'tuktuk', t.cur, t);
+  }
+  /** Another rider's bike: lean on it and both drift apart. Only a hard hit knocks anybody down. Each player moves their own bike. */
+  function nudge(f, sh, ch) {
+    if (Math.abs(f.x - bike.x) > 3 || Math.abs(f.z - bike.z) > 3 || Math.abs(f.y - bike.y) > 1.2) return; const fs = Math.sin(f.h), fc = Math.cos(f.h); let best = null;
+    for (const a of [0.66, 0, -0.6]) for (const c of [0.66, 0, -0.6]) { const x = bike.x + sh * a - f.x - fs * c, z = bike.z + ch * a - f.z - fc * c, d = Math.hypot(x, z), e = 0.6 - d; if (e > 0 && (!best || e > best.e)) best = { e, x: d > 0.01 ? x / d : ch, z: d > 0.01 ? z / d : -sh }; }
+    if (!best) return; const vn = (Math.sin(bike.m) * bike.v - Math.sin(f.m) * f.v) * best.x + (Math.cos(bike.m) * bike.v - Math.cos(f.m) * f.v) * best.z; if (vn < -7.5) return void crash(bike, 'rider', Math.sign(best.x * ch - best.z * sh) || 1);
+    bike.x += best.x * best.e * 0.5; bike.z += best.z * best.e * 0.5; if (vn >= 0) return; const along = best.x * sh + best.z * ch, across = best.x * ch - best.z * sh; bike.v -= vn * along * 0.6; if (Math.abs(bike.v) > 2) { const t = -vn * across * 0.5 / Math.abs(bike.v); bike.m += Math.max(-0.05, Math.min(0.05, t)); bike.h = bike.m - bike.slip; } if (vn < -1 && bike.bumpT <= 0) { bike.bumpT = 0.4; bike.events.push({ type: 'bump', v: -vn, kind: 'rider' }); }
   }
   return ride;
 }

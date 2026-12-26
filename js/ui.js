@@ -2,6 +2,7 @@
 import { sectionAt } from './route.js';
 import { rpm } from './physics.js';
 import { clamp } from './math.js';
+import { lobbyPages } from './lobby.js';
 
 const $ = s => document.querySelector(s), el = (t, o = {}, ...kids) => { const e = document.createElement(t); for (const k in o) k === 'text' ? (e.textContent = o[k]) : k in e ? (e[k] = o[k]) : e.setAttribute(k, o[k]); e.append(...kids); return e; };
 export function makeUI(api) { // api: { start, practice, resume, menu, settings, set, rescue, click }
@@ -20,18 +21,20 @@ export function makeUI(api) { // api: { start, practice, resume, menu, settings,
       const s = api.settings(); body.append(el('h2', { text: 'Settings' }), seg('Gearbox', s.gearbox, [['auto', 'Automatic'], ['manual', 'Manual'], ['clutch', 'Manual with clutch']], v => { api.set('gearbox', v); ui.mode(mode, true); }), seg('Riding help', s.help, [[0, 'Off'], [0.6, 'Normal'], [1, 'Full']], v => api.set('help', v)), seg('Automatic steering', s.assist, [[0, 'Off'], [0.6, 'On']], v => api.set('assist', v)), seg('Rev when stopped', s.revs, [[true, 'On'], [false, 'Off']], v => api.set('revs', v)), seg('Graphics', s.quality, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], v => api.set('quality', v)), seg('Mirrors', s.mirrors, [['bike', 'On the bike'], ['screen', 'Always on screen']], v => api.set('mirrors', v)), seg('Backfire flashes', s.flash, [[2, 'Full'], [1, 'Reduced'], [0, 'Off']], v => api.set('flash', v)), range('Backfire volume', s.pop, v => api.set('pop', v)), range('Sound', s.sound, v => api.set('sound', v)), range('Engine', s.engine, v => api.set('engine', v)), range('Music', s.music, v => api.set('music', v)),
         P('Riding help keeps the tyres gripping and eases the throttle in bends. It never steers. With it off the bike can slide, wheelie and throw you. Automatic steering follows the bends and goes round trees by itself.', 'note'), P('Drag a mirror to aim it. Your aim is saved. Reduced flashes also makes backfires quieter.', 'note'), row(btn('Reset mirrors', api.resetMirrors)));
     },
-    pause() { body.append(el('h2', { text: 'Paused' }), row(btn('Keep riding', api.resume, true), btn('Back to the road', api.rescue), btn('Start again', api.start), btn('Controls', () => open('how')), btn('Settings', () => open('settings')), btn('Main menu', api.menu))); },
+    pause() { const R = api.room(); if (R) { body.append(el('h2', { text: 'Taking a break' }), P('The ride goes on. Your bike rolls to a stop while this is open.'), el('div', { className: 'codeRow' }, el('b', { className: 'code', text: R.code.slice(0, 3) + ' ' + R.code.slice(3) }), el('span', { text: 'Lobby code. Friends can still join.' })), row(btn('Keep riding', api.resume, true), btn('Back to the road', api.rescue), btn('Ride to a friend', api.catchUp), btn('Controls', () => open('how')), btn('Settings', () => open('settings')), btn('Leave the ride', api.leaveRoom))); return; }
+      body.append(el('h2', { text: 'Paused' }), row(btn('Keep riding', api.resume, true), btn('Back to the road', api.rescue), btn('Start again', api.start), btn('Controls', () => open('how')), btn('Settings', () => open('settings')), btn('Main menu', api.menu))); },
     lost() { body.append(el('h2', { text: 'Restoring the picture' }), P('The device took the graphics memory away for a moment. Your ride is paused and safe.')); },
   };
-  function open(k) { if (!kind) lastFocus = document.activeElement; ui.back = kind === 'pause' && k !== 'pause' ? 'pause' : null; kind = k; document.body.classList.remove('riding'); body.replaceChildren(); $('#close').hidden = k === 'lost'; panel.hidden = false; pages[k](); panel.querySelector('.sheet').scrollTop = 0; (body.querySelector('.main') || $('#close')).focus({ preventScroll: true }); }
-  function close() { if (ui.back) { const b = ui.back; ui.back = null; kind = null; open(b); return; } const k = kind; ui.shut(); if (k === 'pause') api.resume(); else lastFocus?.focus?.(); }
-  $('#close').onclick = () => { api.click(); close(); }; panel.addEventListener('pointerdown', e => { if (e.target === panel && !$('#close').hidden) close(); });
+  const SIDE = ['garage', 'friends', 'lobby'];
+  function open(k) { if (!kind) lastFocus = document.activeElement; ui.back = (kind === 'pause' || kind === 'lobby') && k !== kind && k !== 'lost' && k !== 'friends' && k !== 'pause' ? kind : null; kind = k; panel.classList.toggle('side', SIDE.includes(k)); panel.dataset.page = k; $('#menu').hidden = mode !== 'menu' || SIDE.includes(k); document.body.classList.remove('riding'); body.replaceChildren(); $('#close').hidden = k === 'lost' || k === 'lobby'; panel.hidden = false; pages[k](); panel.querySelector('.sheet').scrollTop = 0; (body.querySelector('.main:not(:disabled)') || $('#close')).focus({ preventScroll: true }); }
+  function close() { if (kind === 'lobby') return; if (ui.back) { const b = ui.back; ui.back = null; kind = null; open(b); return; } const k = kind; ui.shut(); if (k === 'pause') api.resume(); else lastFocus?.focus?.(); }
+  $('#close').onclick = () => { api.click(); close(); }; panel.addEventListener('pointerdown', e => { if (e.target === panel && !$('#close').hidden && !panel.classList.contains('side')) close(); });
   $('#start').onclick = () => { api.click(); api.start(); }; document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { api.click(); b.dataset.open === 'practice' ? api.practice() : open(b.dataset.open); }; });
   const ui = {
-    get touchy() { return touchy; }, back: null, open, close, get kind() { return kind; }, shut() { kind = null; ui.back = null; panel.hidden = true; document.body.classList.toggle('riding', mode !== 'menu'); },
+    get touchy() { return touchy; }, back: null, open, close, get kind() { return kind; }, shut() { kind = null; ui.back = null; panel.hidden = true; $('#menu').hidden = mode !== 'menu'; document.body.classList.toggle('riding', mode !== 'menu'); },
     /** Follow whichever the player is using right now: a finger shows the buttons, a key hides them. */
     setTouch(v) { if (v !== touchy) { touchy = v; ui.mode(mode, true); } },
-    mode(m, keep) { mode = m; $('#menu').hidden = m !== 'menu'; hud.hidden = m === 'menu'; const t = m !== 'menu' && touchy; $('#touch').hidden = !t; const c = document.body.classList, g = api.settings().gearbox; c.toggle('touching', t); c.toggle('riding', m !== 'menu' && !kind); c.toggle('manual', g !== 'auto'); c.toggle('ownclutch', g === 'clutch'); if (m === 'menu' && !keep) $('#start').focus({ preventScroll: true }); else if (!keep) document.activeElement?.blur?.(); },
+    mode(m, keep) { mode = m; $('#menu').hidden = m !== 'menu' || SIDE.includes(kind); hud.hidden = m === 'menu'; const t = m !== 'menu' && touchy; $('#touch').hidden = !t; const c = document.body.classList, g = api.settings().gearbox; c.toggle('touching', t); c.toggle('riding', m !== 'menu' && !kind); c.toggle('manual', g !== 'auto'); c.toggle('ownclutch', g === 'clutch'); if (m === 'menu' && !keep) $('#start').focus({ preventScroll: true }); else if (!keep) document.activeElement?.blur?.(); },
     say(text, cls = '') { if (feed.lastChild?.textContent === text) return; const p = el('p', { text, className: cls }); feed.append(p); setTimeout(() => p.remove(), 1900); while (feed.children.length > 3) feed.firstChild.remove(); },
     coach(step, n, text) { const c = $('#coach'); c.hidden = step == null; if (step == null) return; c.querySelector('p').textContent = text; const o = c.querySelector('ol'); if (o.children.length !== n) o.replaceChildren(...Array.from({ length: n }, () => el('li'))); [...o.children].forEach((l, i) => l.classList.toggle('on', i < step)); },
     skip(fn) { $('#skip').onclick = fn; }, pause(fn) { $('#pauseBtn').onclick = fn; },
@@ -44,5 +47,8 @@ export function makeUI(api) { // api: { start, practice, resume, menu, settings,
     },
     progress(f, t) { $('#load .bar i').style.width = f * 100 + '%'; if (t) $('#loadText').textContent = t; }, loaded() { const l = $('#load'); l.style.opacity = 0; setTimeout(() => { l.hidden = true; }, 700); }, fade(v) { put('fade', v.toFixed(2), x => { $('#fade').style.opacity = x; }); },
   };
-  return ui;
+  const L = lobbyPages({ el, btn, row, P, seg, body, api, open, ui }); Object.assign(pages, L.pages); ui.lobby = L;
+  /** The small list of friends in a corner: [{ name, text, dim }] */
+  ui.riders = rows => put('riders', JSON.stringify(rows), () => { $('#riders').replaceChildren(...rows.map(r => el('li', { className: r.dim ? 'dim' : '' }, el('b', { text: r.name }), el('span', { text: r.text })))); });
+  ui.net = t => put('net', t, v => { $('#net').textContent = v; }); return ui;
 }

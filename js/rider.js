@@ -2,16 +2,20 @@
 import { THREE } from './gfx.js';
 import { makeMotorcycle } from './motorcycle.js';
 import { makePerson } from './people.js';
+import { JACKET, tidy } from './looks.js';
 import { flap, bodyMaterial } from './rig.js';
 import { clamp, lerp, smooth, damp } from './math.js';
 
 const V = () => new THREE.Vector3(), Qn = () => new THREE.Quaternion(), E = new THREE.Euler(), T = Qn(), P = V(), W = V(), W2 = V(), pole = V(), qA = Qn(), qH = Qn(), qF = Qn();
 const eq = (x, y, z) => T.setFromEuler(E.set(x, y, z));
-export function makeRider(scene, spec, { coarse = false, hq = true, colour } = {}) {
-  const yaw = new THREE.Group(), lean = new THREE.Group(), bike = makeMotorcycle(spec, { hq, colour }), R = makePerson('rider', coarse), b = R.bones, hide = { value: 99 }; R.mesh.material = bodyMaterial(hide); yaw.rotation.order = 'YXZ'; yaw.add(lean, R.root); lean.add(bike.root); scene.add(yaw);
+export function makeRider(scene, spec, { coarse = false, hq = true, look = null, lamp = true } = {}) {
+  const yaw = new THREE.Group(), lean = new THREE.Group(), bike = makeMotorcycle(spec, { hq, lamp }), hide = { value: 99 }, hot = { value: new THREE.Color() }, cloth = bodyMaterial(hide, hot); let R = null, b = null; yaw.rotation.order = 'YXZ'; yaw.add(lean); wear(look); lean.add(bike.root); scene.add(yaw);
   const s = { stand: 0, tuck: 0, look: 0, down: [1, 0], hang: [0, 0], hz: 0, hy: 0, thr: 0, lift: 0 }; let t = 0;
+  /** Change clothes, rider or paint. Free if nothing is different. */
+  function wear(o) { o = tidy(o); bike.paint(o.paint); const N = makePerson('rider', coarse, o); hot.value.set(JACKET[o.jacket][1]); if (N.key === R?.key) return; if (R) yaw.remove(R.root); R = N; b = R.bones; R.mesh.material = cloth; yaw.add(R.root); }
   return {
-    root: yaw, bike, person: R, s, head: V(), hide, eyeOff: V(),
+    wear, free() { scene.remove(yaw); const own = new Set(); yaw.traverse(m => { if (m.isMesh && !m.isSkinnedMesh) own.add(m.geometry); }); own.forEach(g => g.dispose()); bike.release(); cloth.dispose(); },
+    root: yaw, bike, get person() { return R; }, s, head: V(), hide, eyeOff: V(),
     /** World position of the eyes, behind the visor. Call after update. */
     eye(o) { yaw.updateMatrixWorld(true); return o.set(0, 0.075, -0.11).applyQuaternion(b[4].quaternion).add(b[4].position).applyMatrix4(R.root.matrixWorld); }, reset() { s.stand = s.tuck = s.look = 0; s.down = [1, 0]; s.hang = [0, 0]; },
     /** p = interpolated physics state */

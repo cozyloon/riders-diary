@@ -6,6 +6,6 @@
   "description": "Riders' Diary: a motorcycle road trip in Sri Lanka. Static site: no build step.",
   "scripts": {
     "start": "node tests/serve.mjs . 8080",
-    "test": "node --test tests/sim.test.mjs"
+    "test": "node --test tests/sim.test.mjs tests/friends.test.mjs"
   }
 }

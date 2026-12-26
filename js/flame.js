@@ -18,7 +18,7 @@ export function makeFlame(scene) {
   const sparks = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...add, vertexShader: 'attribute vec4 aP, aV; varying float k, y; void main(){ k = aP.w; y = position.y; vec3 v = aV.xyz, a = aP.xyz, d = normalize(v + 1e-4), s = normalize(cross(d, cameraPosition - a) + 1e-5); float D = length(cameraPosition - a); vec3 w = a - d*position.x*(.012 + length(v)*.016) + s*position.y*max(.0022, D*.0008); gl_Position = projectionMatrix*viewMatrix*vec4(w, k > 0. ? 1. : -1.); }', fragmentShader: `varying float k, y; void main(){ if (k <= 0.) discard; gl_FragColor = vec4(mix(vec3(1., .22, .03), vec3(1., .82, .5), k)*(1. - y*y)*k*7., 1.);${END}` })); sparks.frustumCulled = false; sparks.renderOrder = 10; sparks.visible = false; scene.add(sparks);
   const S = Array.from({ length: N }, () => ({ t: 1, life: 1, p: V(), v: V() })); let si = 0, next = 0, live = 0, flash = 0; const col = U.uPopCol.value;
   return {
-    flames, get flash() { return flash; },
+    flames, parts: [...flames.map(f => f.m), sparks], get flash() { return flash; },
     /** level: 2 full, 1 reduced (dim flame, no flash or sparks), 0 off. dark 0..1 makes it bigger and hotter to the eye. */
     pop(a, n, size, level, dark, vel) {
       if (!level) return; const f = flames[next++ % 2], k = level === 2 ? 1 : 0.22; f.t = 0; f.a = a; f.life = (0.065 + a * 0.075) * (1 + dark * 0.35); f.u.uSeed.value = n * 17; f.u.uLen.value = (0.13 + a * 0.40) * size * (1 + dark * 0.45) * (0.8 + n * 0.4) * (level === 2 ? 1 : 0.6); f.u.uWid.value = (0.035 + a * 0.055) * size * (1 + dark * 0.3); f.u.uGain.value = k * (0.9 + a * 0.9);
@@ -27,7 +27,8 @@ export function makeFlame(scene) {
     /** The flame stays with the silencer: tip and dir are where it is this very frame. */
     update(dt, tip, dir) {
       for (const f of flames) { f.t += dt; const k = f.t / f.life; f.m.visible = k < 1; f.u.uTip.value.copy(tip); f.u.uDir.value.copy(dir); f.u.uAge.value = clamp(k); }
-      flash = flash < 0.01 ? 0 : flash * Math.exp(-dt * 24); U.uPop.value.set(tip.x + dir.x * 0.2, tip.y + dir.y * 0.2, tip.z + dir.z * 0.2, flash * 3.8); col.setRGB(1, 0.62 + flash * 0.1, 0.32 + flash * 0.25);
+      flash = flash < 0.01 ? 0 : flash * Math.exp(-dt * 24); if (flash * 3.8 > U.uPop.value.w) { // one light for all: the brightest flash of this frame has it (main.js clears it first)
+        U.uPop.value.set(tip.x + dir.x * 0.2, tip.y + dir.y * 0.2, tip.z + dir.z * 0.2, flash * 3.8); col.setRGB(1, 0.62 + flash * 0.1, 0.32 + flash * 0.25); }
       if (live) { live = 0; S.forEach((o, i) => { o.t += dt; const k = 1 - o.t / o.life; if (k > 0) { live = 1; o.v.y -= 7 * dt; o.v.multiplyScalar(1 - 2.4 * dt); o.p.addScaledVector(o.v, dt); } aP.array.set([o.p.x, o.p.y, o.p.z, Math.max(0, k)], i * 4); aV.array.set([o.v.x, o.v.y, o.v.z, 0], i * 4); }); aP.needsUpdate = aV.needsUpdate = true; } sparks.visible = !!live;
     },
   };
