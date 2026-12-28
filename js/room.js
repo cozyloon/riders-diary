@@ -7,10 +7,10 @@ export const readCode = t => { let s = String(t || ''); const m = s.match(/[?&]j
 export const cleanName = t => String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 
 /**
- * me: { id, name, look }. connect(handlers) returns a link (see net.js). saved: the room as last known, to pick up after a reload.
+ * me: { id, name, look }. open: anybody may find this party (see hall.js), not only people with the code. connect(handlers) returns a link (see net.js). saved: the room as last known, to pick up after a reload.
  * hear(type, data): 'in', 'room', 'refused' {why}, 'start', 'joined' {r}, 'left' {r}, 'lost' {r}, 'back' {r}, 'host' {me, r}, 'down', 'up', 'msg' {event, data}
  */
-export function makeRoom({ me, create, connect, hear, max = MAX, now = Date.now, saved = null, patience = 4500 }) {
+export function makeRoom({ me, create, connect, hear, max = MAX, now = Date.now, saved = null, open = false, patience = 4500 }) {
   let room = null, link = null, inside = false, over = false, asked = 0, askT = 0, sayT = 0, heardHost = 0, t0 = 0, soloT = 0;
   const hosting = () => Boolean(room && room.host === me.id), find = id => room?.riders.find(r => r.id === id), mine = () => ({ id: me.id, name: me.name, look: me.look }), trip = () => (room?.go ? (now() - t0) / 1000 : 0);
   const send = (event, data) => link.send(event, { v: VERSION, ...data });
@@ -18,13 +18,13 @@ export function makeRoom({ me, create, connect, hear, max = MAX, now = Date.now,
   const clean = v => (Number.isFinite(v) && v >= 0 && v < 1e7 ? Math.round(v) : 0); // minutes slept through so far
   const better = (a, b) => a.e > b.e || (a.e === b.e && (a.host === b.host || a.host < b.host)); // the newer list wins; if two hosts appear at once, the lower id
   const slot = () => { for (let i = 0; i < max; i++) if (!room.riders.some(r => r.slot === i)) return i; return -1; };
-  function lead(e, base) { room = { e, host: me.id, go: false, t: 0, skip: 0, riders: [], ...base, }; room.e = e; room.host = me.id; t0 = now() - (room.t || 0) * 1000; const r = find(me.id); if (r) Object.assign(r, mine(), { off: 0 }); else room.riders.push({ ...mine(), slot: Math.max(0, slot()), ready: false, off: 0 }); }
+  function lead(e, base) { room = { e, host: me.id, go: false, t: 0, skip: 0, open: false, riders: [], ...base, }; room.e = e; room.host = me.id; t0 = now() - (room.t || 0) * 1000; const r = find(me.id); if (r) Object.assign(r, mine(), { off: 0 }); else room.riders.push({ ...mine(), slot: Math.max(0, slot()), ready: false, off: 0 }); }
   function takeOver() { const was = find(room.host), base = structuredClone(room); base.t = trip(); lead(room.e + 1, base); if (was && was.id !== me.id && !was.off) { const w = find(was.id); if (w) w.off = now(); } hear('host', { me: true, r: find(me.id) }); publish(); }
   const enter = () => { if (!inside) { inside = true; hear('in', room); } };
   const changes = (a, b) => { // tell the screen what is different between two lists
     if (!a) return; for (const r of b.riders) { if (r.id === me.id) continue; const o = a.riders.find(x => x.id === r.id); if (!o) hear('joined', { r }); else if (o.off && !r.off) hear('back', { r }); else if (!o.off && r.off) hear('lost', { r }); } for (const o of a.riders) if (o.id !== me.id && !b.riders.some(r => r.id === o.id)) hear('left', { r: o }); };
   function receive(d) {
-    const n = d.room; if (!n || !Array.isArray(n.riders) || n.riders.length > 8 || typeof n.host !== 'string') return; n.riders = n.riders.filter(r => r && typeof r.id === 'string').map(r => ({ id: r.id.slice(0, 24), name: cleanName(r.name) || 'Rider', look: String(r.look || '').slice(0, 60), slot: r.slot | 0, ready: Boolean(r.ready), off: Number(r.off) || 0 })); n.skip = clean(n.skip);
+    const n = d.room; if (!n || !Array.isArray(n.riders) || n.riders.length > 8 || typeof n.host !== 'string') return; n.riders = n.riders.filter(r => r && typeof r.id === 'string').map(r => ({ id: r.id.slice(0, 24), name: cleanName(r.name) || 'Rider', look: String(r.look || '').slice(0, 60), slot: r.slot | 0, ready: Boolean(r.ready), off: Number(r.off) || 0 })); n.skip = clean(n.skip); n.open = Boolean(n.open);
     if (room && !better(n, room)) { if (hosting() && n.host !== me.id) publish(); return; } const was = room, wasHost = hosting(), listed = n.riders.some(r => r.id === me.id); if (!was && !listed) return; // still at the door
     if (inside && (!listed || n.riders.find(r => r.id === me.id).off)) { if (now() - askT > 900) { askT = now(); send('hello', { r: mine() }); } }
     const started = was && n.go && !was.go; room = n; heardHost = now(); t0 = now() - (n.t || 0) * 1000; changes(was, n); if (was && was.host !== n.host) hear('host', { me: false, r: find(n.host) }); if (wasHost && !hosting() && !listed) return; if (listed) enter(); hear('room', room); if (started) hear('start', room);
@@ -37,7 +37,7 @@ export function makeRoom({ me, create, connect, hear, max = MAX, now = Date.now,
   }
   const away = id => { const r = find(id); if (!r || r.off || id === me.id) return; if (hosting()) { r.off = now(); r.ready = false; hear('lost', { r }); publish(); } else if (id === room.host) heardHost = Math.min(heardHost, now() - 9000); }; // give a host three more seconds
   const handlers = {
-    up() { hear('up'); asked = 0; askT = now(); if (create && !inside) { lead(1); enter(); publish(); } else if (hosting()) { send('hello', { r: mine() }); publish(); } else { heardHost = now(); send('hello', { r: mine() }); } }, down() { hear('down'); },
+    up() { hear('up'); asked = 0; askT = now(); if (create && !inside) { lead(1, { open }); enter(); publish(); } else if (hosting()) { send('hello', { r: mine() }); publish(); } else { heardHost = now(); send('hello', { r: mine() }); } }, down() { hear('down'); },
     here() { if (hosting()) sayT = 0; }, gone: away,
     msg(event, d) {
       if (!d || over) return; if (d.v !== VERSION) { if (event === 'hello' && hosting()) send('no', { to: d.r?.id, why: 'version' }); else if (event === 'room' && !inside) refuse('version'); return; }
@@ -54,6 +54,8 @@ export function makeRoom({ me, create, connect, hear, max = MAX, now = Date.now,
     get allReady() { return Boolean(room) && room.riders.every(r => r.id === me.id || r.off || r.ready); },
     change(p) { Object.assign(me, p); const r = find(me.id); if (r) Object.assign(r, { name: me.name, look: me.look }, 'ready' in p ? { ready: p.ready } : {}); if (!inside) return; if (hosting()) publish(); else { send('me', { r: { ...mine(), ready: Boolean(r?.ready) } }); hear('room', room); } },
     start() { if (!hosting() || room.go || !api.allReady) return false; room.go = true; t0 = now(); for (const r of room.riders) r.ready = false; publish(); hear('start', room); return true; },
+    /** The host lets everybody find the party, or only people with the code. */
+    share(v) { if (!hosting() || room.open === v) return false; room.open = v; publish(); return true; },
     /** The host moves everybody's clock on, once all of them rest. */
     sleep(min) { if (!hosting() || !room.go) return false; room.skip = clean((room.skip || 0) + min); publish(); return true; },
     send(event, data) { return inside && link.live && send(event, data); },

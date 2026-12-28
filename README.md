@@ -109,7 +109,14 @@ How it is protected: every table has row level security, players can only read t
 
 Up to three can ride together. Choose Ride with friends, create a lobby and send the six-character code or the invite link. Everyone picks a rider and presses Ready, then the host starts. Friends can also join after the start, and begin next to the others. If somebody loses the connection their place is kept for 90 seconds; after a reload, Ride with friends offers to rejoin. If the host leaves, the next rider becomes host.
 
-It uses Supabase Realtime broadcast and presence with the publishable key in `js/config.js`. The lobby needs no tables or sign-in. Channels must allow public access (Realtime settings), which is the default. Anyone who has a code can join that lobby. A bike sends about 4 to 7 messages a second while moving and under one when standing.
+Find a ride is for riding with anybody. It shows how many have the game open and lists the open parties. The button joins the best one with a free place; if there is none it opens a party of your own, and the next rider who looks joins you. A lobby made under Ride with friends stays private unless its host chooses Everybody, in the lobby or while taking a break.
+
+The online count, open parties and riding together use a small live server on Cloudflare (`server/`, settings in `wrangler.jsonc`). Its address is `LIVE` in `js/config.js`. It stores nothing and needs no sign-in; it only passes messages between the players in a lobby, and it accepts pages from the game's own address and from your own computer. Anyone who has a code can join that lobby. Supabase is used for the leaderboard only.
+
+- Try it on your own computer: `npx wrangler dev --port 8787` and `npm start`, then open `http://localhost:8080/?live=ws://127.0.0.1:8787`.
+- Publish it: `npx wrangler deploy`. Publish the server before the game when both change. Pushing to GitHub publishes only the game.
+
+A bike sends about 3 to 7 messages a second while moving and under one when standing.
 
 ## Where things are
 
@@ -127,7 +134,9 @@ It uses Supabase Realtime broadcast and presence with the publishable key in `js
 - `js/map.js`: the small map and the whole one
 - `js/revs.js`: the rider playing with the throttle at a standstill
 - `js/backfire.js`, `flame.js`, `pop.js`: when the exhaust pops, how it looks and how it sounds
-- `js/room.js`, `net.js`: lobby rules and the Realtime connection
+- `js/hall.js`: who is online, open parties and finding a ride
+- `js/room.js`, `net.js`: lobby rules and the line to the live server
+- `server/channel.js`, `worker.js`: the live server on Cloudflare
 - `js/wire.js`: what bikes send each other, and the prediction that keeps friends moving smoothly
 - `js/friends.js`, `lobby.js`, `looks.js`: friends in the world, the lobby screens, and what a rider can wear
 - `js/log.js`, `board.js`, `flags.js`, `supabase/leaderboard.sql`: the rider's record, the leaderboard, the flags and the database
