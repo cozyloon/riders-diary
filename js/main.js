@@ -191,9 +191,14 @@ function hung() { if (seek && room?.inside && !alone()) seek = null; hall?.post(
 function lookOn() { const p = seek.skip.size < 5 && pick(hall.list, { skip: seek.skip }); if (p) enterRoom(p.code, false); else enterRoom(makeCode(), true, null, true); }
 /** The list of parties changed. If we wait alone and somebody else does too, one of us moves over. */
 function hallNews() {
-  ui.online(hall.count, hall.list.length); ui.lobby.hall(); if (!seek || !alone() || mode !== 'menu' || ui.kind !== 'lobby') return; const p = pick(hall.list, { mine: { code: room.code, t: room.born }, skip: seek.skip }); if (!p) return;
+  ui.online(hall.count, hall.list.length); ui.lobby.hall(); moveOver();
+}
+/** Also asked again while waiting: the news may come while our own party is still opening, or while another page is up. */
+function moveOver() {
+  if (!seek || !alone() || mode !== 'menu' || ui.kind !== 'lobby') return; const p = pick(hall.list, { mine: { code: room.code, t: room.born }, skip: seek.skip }); if (!p) return;
   const R = room; room = null; R.leave(); session.put(null); pals.roster(null); hall.post(null); enterRoom(p.code, false);
 }
+setInterval(() => { if (seek && hall?.on) moveOver(); }, 1200);
 async function openHall() {
   const id = await identity(); let away = 0; hall = makeHall({ id, connect: on => makeLink({ url: live(), topic: 'hall', me: id, on }), change: () => { if (hall) hallNews(); } }); hall.open();
   document.addEventListener('visibilitychange', () => { clearTimeout(away); if (!document.hidden) { hall.open(); hall.nudge(); } else away = setTimeout(() => { if (!room) hall.close(); }, 60000); }); addEventListener('online', () => hall.nudge()); addEventListener('pagehide', () => hall.close()); addEventListener('pageshow', e => { if (e.persisted) hall.open(); });
