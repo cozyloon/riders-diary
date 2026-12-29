@@ -12,6 +12,11 @@ const older = (a, b) => a.t - b.t || (a.code < b.code ? -1 : 1);
 /** The best party for somebody looking: not on the road yet, then the fullest, then the oldest. mine: my own waiting party. Of two people
  *  who both wait alone only the later one moves, so they never swap places. skip: codes that turned us away. */
 export const pick = (list, { mine = null, skip = new Set() } = {}) => list.filter(p => p.riders < MAX && !skip.has(p.code) && p.code !== mine?.code && (!mine || !p.seeking || p.riders > 1 || older(p, mine) < 0)).sort((a, b) => a.going - b.going || b.riders - a.riders || older(a, b))[0] || null;
+/** Parties that did not let us in. Each is tried again after a while, since its host may only have been slow; after a third time, no more. */
+export function makeSkips(now = Date.now) {
+  const m = new Map(), on = k => { const e = m.get(k); return Boolean(e) && now() < e.until; };
+  return { has: on, get size() { return [...m.keys()].filter(on).length; }, add(k, never) { const n = (m.get(k)?.n || 0) + 1; m.set(k, { n, until: never || n > 2 ? Infinity : now() + (n > 1 ? 40000 : 12000) }); } };
+}
 /** connect(handlers) returns a link (see net.js). change() is called when the count or the list may be different. */
 export function makeHall({ id, connect, change }) {
   const seen = new Map(); let link = null, note = '', synced = false, waiting = [];
@@ -19,7 +24,7 @@ export function makeHall({ id, connect, change }) {
   const H = {
     /** 0 while not connected. */
     get count() { return synced ? 1 + seen.size - seen.has(id) : 0; }, get on() { return synced; },
-    get list() { const by = new Map(); for (const [k, m] of seen) { const p = k !== id && readNote(k, m); if (p && !by.has(p.code)) by.set(p.code, p); } return [...by.values()].sort((a, b) => (a.riders >= MAX) - (b.riders >= MAX) || a.going - b.going || older(a, b)); },
+    get list() { const by = new Map(); for (const [k, m] of seen) { const p = k !== id && readNote(k, m); if (p && !(by.get(p.code)?.riders <= p.riders)) by.set(p.code, p); } return [...by.values()].sort((a, b) => (a.riders >= MAX) - (b.riders >= MAX) || a.going - b.going || older(a, b)); },
     /** The party I host and want people to find, or null. */
     post(p) { const s = p ? JSON.stringify(p) : ''; if (s === note) return; note = s; link?.track(mine()); },
     ready: ms => (synced ? Promise.resolve(true) : new Promise(r => { waiting.push(r); setTimeout(() => { waiting = waiting.filter(f => f !== r); r(synced); }, ms); })),

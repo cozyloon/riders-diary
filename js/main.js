@@ -44,7 +44,7 @@ import { makeMirrors } from './mirrors.js';
 import { makeCockpit } from './cockpit.js';
 import { lightTunnel } from './tunnel.js';
 import { makeFriends, SPOT } from './friends.js';
-import { makeRoom, makeCode, readCode, cleanName, MAX } from './room.js'; import { makeHall, pick } from './hall.js';
+import { makeRoom, makeCode, readCode, cleanName, MAX, taken } from './room.js'; import { makeHall, pick, makeSkips } from './hall.js';
 import { makeLink } from './net.js';
 import { LIVE, SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import * as looks from './looks.js';
@@ -182,7 +182,7 @@ let ducked = false; function voiceNews() { if (!ui) return; ui.voice({ can: voic
 function heard(R, type, d) {
   if (room && room !== R) return;
   hung(); if (type === 'in') { clearTimeout(R.timer); keep(); lineUp(R); voice.roster(R.room.riders.map(r => r.id)); voice.hello(); voiceNews(); ui.open('lobby'); if (R.back && R.room.go) social.enterRide(); return; }
-  if (type === 'refused') { clearTimeout(R.timer); room = null; voice.clear(Boolean(seek)); pals.roster(null); session.put(null); if (seek && d.why !== 'server') { seek.skip.add(R.code); lookOn(); return; } seek = null; const k = ui.kind; if (k === 'friends' || k === 'find' || k === 'lobby') { ui.lobby.fail(WHY[d.why]); ui.open(k === 'friends' ? k : 'find'); } return; }
+  if (type === 'refused') { clearTimeout(R.timer); room = null; voice.clear(Boolean(seek)); pals.roster(null); session.put(null); if (seek && d.why !== 'server') { seek.skip.add(R.code, d.why === 'version'); lookOn(); return; } seek = null; const k = ui.kind; if (k === 'friends' || k === 'find' || k === 'lobby') { ui.lobby.fail(WHY[d.why]); ui.open(k === 'friends' ? k : 'find'); } return; }
   if (type === 'room') { if (R.inside) voice.roster(R.room.riders.map(r => r.id)); pals.roster(R.room, R.me.id); if (mode === 'ride') { ride.others.length = 0; for (const f of pals.all.values()) ride.others.push(f.body); } else lineUp(R); keep(); } if (type === 'start' && mode === 'menu') social.enterRide();
   if (mode === 'ride') { if (type === 'joined') { ui.say(nameOf(d.r) + ' joined the ride', 'good'); audio.play('good'); } if (type === 'left') ui.say(nameOf(d.r) + ' left'); if (type === 'lost') ui.say(nameOf(d.r) + ' lost the connection'); if (type === 'back') ui.say(nameOf(d.r) + ' is back', 'good'); if (type === 'host' && d.me) ui.say('You are the host now'); } else if (type === 'joined') audio.play('good');
   if (type === 'msg' && d.event === 's' && mode === 'ride') { const f = pals.hear(d.data, performance.now(), R.link.rtt); if (f && d.data.w && pals.driver(R.me.id, true) === f.id) ride.traffic.apply(d.data.w); }
@@ -192,7 +192,7 @@ function heard(R, type, d) {
 }
 // ---- everybody who is online, and open parties
 /** My own party, as others may see it: only while I host it and it is open. */
-const party = () => (room?.inside && room.hosting && room.room.open ? { c: room.code, h: room.me.name, f: me.country, n: room.room.riders.length, g: room.room.go ? 1 : 0, q: seek ? 1 : 0, t: room.born } : null);
+const party = () => (room?.inside && room.hosting && room.room.open ? { c: room.code, h: room.me.name, f: me.country, n: Math.max(1, taken(room.room.riders)), g: room.room.go ? 1 : 0, q: seek ? 1 : 0, t: room.born } : null);
 const alone = () => Boolean(room?.inside && room.hosting && room.room.open && !room.room.go && room.room.riders.length === 1);
 function hung() { if (seek && room?.inside && !alone()) seek = null; hall?.post(party()); }
 /** Join the best open party, or open one of our own and wait in it. */
@@ -223,7 +223,7 @@ const social = {
   createRoom: () => enterRoom(makeCode(), true), joinRoom: c => enterRoom(c, false), rejoin() { const s = session.get(); if (s) enterRoom(s.code, false, s.room); }, ready(v) { room?.change({ ready: v }); }, startRoom() { room?.start(); },
   enterRide() { if (!room || mode === 'ride') return; const r = room.find(room.me.id), at = room.back; room.back = null; pals.line(); begin(false, at || SPOT(r?.slot || 0)); if (at?.needs) ride.needs.load(ride.bike, at.needs); if (at?.foot) { ride.foot.load(ride.bike, at.foot); sync(); seeing(); } if (!at && room.trip > 4) social.t2 = performance.now(); },
   online: () => (hall ? { on: hall.on, count: hall.count, list: hall.list } : { on: false, count: 0, list: [] }), looking: () => Boolean(seek), shareRoom(v) { if (!v) seek = null; room?.share(v); hung(); },
-  async findRide() { if (room || seek) return; audio.init(); const s = seek = { skip: new Set() }; await hallUp; /* pressed as soon as the menu came up */ const ok = await hall.ready(8000); if (seek !== s || room) return; if (ok) lookOn(); else { seek = null; ui.lobby.fail(WHY.server); if (ui.kind === 'find') ui.open('find'); } },
+  async findRide() { if (room || seek) return; audio.init(); const s = seek = { skip: makeSkips() }; await hallUp; /* pressed as soon as the menu came up */ const ok = await hall.ready(8000); if (seek !== s || room) return; if (ok) lookOn(); else { seek = null; ui.lobby.fail(WHY.server); if (ui.kind === 'find') ui.open('find'); } },
   voiceOf: id => voice.mark(id), voiceNow: () => voiceNews(),
   async flipVoice(k) { audio.init(); ui.voiceNote(''); if (k === 'ear') { voice.setEar(!voice.ear); store.set('ear', voice.ear); return; } const why = await voice.setMic(!voice.mic && !voice.asking); audio.init(); /* some phones stop the other sounds when the microphone opens */ if (why) voiceSay(NOMIC[why] || 'The microphone did not start.'); },
   leaveRoom() { const R = room; seek = null; if (!R) { if (ui.kind === 'lobby') toMenu(); return; } R.leave(); room = null; voice.clear(); hall?.post(null); session.put(null); pals.roster(null); toMenu(); }, catchUp() { const p = beside(); if (!p) { ui.say('No friend in reach'); return; } resume(); if (ride.foot.away) { const o = place(p.s, p.lat, {}), F = ride.foot; F.mode = 'walk'; F.on = F.job = null; F.put(o.x, o.z, o.h); F.blink = 1; sync(); return; } stand(ride.bike, p.s, p.lat); ride.bike.grace = 2.4; ride.bike.gear = 0; ride.bike.spots.length = 0; if (ride.bike.key && set.gearbox !== 'clutch') { ride.bike.running = true; ride.bike.we = SPEC.idle / 9.549; } pals.sender.event({ type: 'recover' }, performance.now()); sync(); },

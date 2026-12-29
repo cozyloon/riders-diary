@@ -1,6 +1,8 @@
 // The rules of a lobby: who is in, who is ready, who is host, and what happens when somebody drops out. No graphics, no sockets,
 // so the tests can run a whole room in memory. One rider is host and owns the list; if they vanish the next in line takes over.
-export const VERSION = 6, MAX = 3, KEEP = 90000, LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0 or 1, which look alike
+export const VERSION = 6, MAX = 3, KEEP = 90000, HOLD = 10000 /* after this long away a rider's place may go to somebody who is at the door */, LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0 or 1, which look alike
+/** How many places nobody else can have right now. */
+export const taken = (riders, t = Date.now()) => riders.filter(r => !r.off || t - r.off <= HOLD).length;
 export const makeCode = (rnd = n => crypto.getRandomValues(new Uint32Array(1))[0] % n) => Array.from({ length: 6 }, () => LETTERS[rnd(LETTERS.length)]).join('');
 /** What a person typed, or a whole invite link, down to a code; '' if it cannot be one. */
 export const readCode = t => { let s = String(t || ''); const m = s.match(/[?&]join=([a-z0-9]+)/i); if (m) s = m[1]; s = s.toUpperCase().replace(/[^A-Z0-9]/g, ''); return s.length === 6 && [...s].every(c => LETTERS.includes(c)) ? s : ''; };
@@ -32,7 +34,7 @@ export function makeRoom({ me, create, connect, hear, max = MAX, now = Date.now,
   function hello(r) { // only the host answers
     if (!r || typeof r.id !== 'string') return; const o = find(r.id), p = { name: cleanName(r.name) || 'Rider', look: String(r.look || '').slice(0, 60) };
     if (o) { const was = o.off; Object.assign(o, p, { off: 0 }); publish(); if (was) hear('back', { r: o }); return; }
-    let i = slot(); if (i < 0) { const gone = room.riders.filter(x => x.off).sort((a, b) => a.off - b.off)[0]; if (gone && now() - gone.off > 20000) { room.riders.splice(room.riders.indexOf(gone), 1); hear('left', { r: gone }); i = slot(); } } // a place kept for someone long gone goes to whoever is at the door
+    let i = slot(); if (i < 0) { const gone = room.riders.filter(x => x.off).sort((a, b) => a.off - b.off)[0]; if (gone && now() - gone.off > HOLD) { room.riders.splice(room.riders.indexOf(gone), 1); hear('left', { r: gone }); i = slot(); } } // a place kept for someone long gone goes to whoever is at the door
     if (i < 0) return void send('no', { to: r.id, why: 'full' }); const n = { id: r.id.slice(0, 24), ...p, slot: i, ready: false, off: 0 }; room.riders.push(n); room.riders.sort((a, b) => a.slot - b.slot); hear('joined', { r: n }); publish();
   }
   const away = id => { const r = find(id); if (!r || r.off || id === me.id) return; if (hosting()) { r.off = now(); r.ready = false; hear('lost', { r }); publish(); } else if (id === room.host) heardHost = Math.min(heardHost, now() - 9000); }; // give a host three more seconds
