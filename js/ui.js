@@ -10,6 +10,7 @@ import { CARDS } from './sites.js';
 import { placeAt, soft } from './needs.js';
 import { LOW, WORN, ROOM } from './body.js';
 import { clockText } from './clock.js';
+import { openCredits } from './credits.js';
 import { KINDS, drawWhole, nearest, far, roadDistance } from './map.js';
 
 const $ = s => document.querySelector(s), el = (t, o = {}, ...kids) => { const e = document.createElement(t); for (const k in o) k === 'text' ? (e.textContent = o[k]) : k in e ? (e[k] = o[k]) : e.setAttribute(k, o[k]); e.append(...kids); return e; };
@@ -49,7 +50,7 @@ export function makeUI(api) { // api: { start, practice, resume, menu, settings,
   function open(k) { if (!kind) lastFocus = document.activeElement; ui.back = (kind === 'pause' || kind === 'lobby') && k !== kind && k !== 'lost' && k !== 'friends' && k !== 'pause' ? kind : null; kind = k; panel.classList.toggle('side', SIDE.includes(k)); panel.dataset.page = k; $('#menu').hidden = mode !== 'menu' || SIDE.includes(k); document.body.classList.remove('riding'); body.replaceChildren(); $('#close').hidden = k === 'lost' || k === 'lobby'; panel.hidden = false; pages[k](); panel.querySelector('.sheet').scrollTop = 0; (body.querySelector('.main:not(:disabled)') || $('#close')).focus({ preventScroll: true }); }
   function close() { if (kind === 'lobby') return; if (ui.back) { const b = ui.back; ui.back = null; kind = null; open(b); return; } const k = kind; ui.shut(); if (k === 'pause' || k === 'map' || k === 'wallet') api.resume(); else lastFocus?.focus?.(); }
   $('#close').onclick = () => { api.click(); close(); }; panel.addEventListener('pointerdown', e => { if (e.target === panel && !$('#close').hidden && !panel.classList.contains('side')) close(); });
-  $('#start').onclick = () => { api.click(); api.start(); }; document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { api.click(); b.dataset.open === 'practice' ? api.practice() : open(b.dataset.open); }; });
+  $('#start').onclick = () => { api.click(); api.start(); }; $('#credit').onclick = () => { api.click(); openCredits(api.click); }; document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { api.click(); b.dataset.open === 'practice' ? api.practice() : open(b.dataset.open); }; });
   const ui = {
     /** The line in the menu: how many have the game open, and how many parties can be joined. */
     online(n, p) { const e = $('#online'); e.hidden = !n; e.textContent = (n > 1 ? n + ' riders online' : 'You are the only rider online') + (p ? `, ${p} open ${p > 1 ? 'parties' : 'party'}` : ''); },
