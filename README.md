@@ -29,6 +29,7 @@ Then open the address it prints. Run the tests with `npm test` (Node 20 or newer
 | Map | M | Tap the round map |
 | Wallet | C | Tap the money |
 | Switch view | V | Eye icon |
+| In a party: microphone, speaker | Y, U | The two round buttons at the top |
 | Aim a mirror | Drag it with the mouse | Drag it with a finger |
 | Back to the road, pause | R, P | Pause menu |
 
@@ -116,6 +117,8 @@ The online count, open parties and riding together use a small live server on Cl
 - Try it on your own computer: `npx wrangler dev --port 8787` and `npm start`, then open `http://localhost:8080/?live=ws://127.0.0.1:8787`.
 - Publish it: `npx wrangler deploy`. Publish the server before the game when both change. Pushing to GitHub publishes only the game.
 
+Riders in a party can talk. The microphone is off until its button is pressed, and goes off again after leaving the party; the speaker is on at first and its setting is kept. The buttons are on the road, in the lobby and in the pause menu, a green dot marks who is talking, and the ride gets quieter under their voice. The sound goes straight from browser to browser (WebRTC) and never through the server, which only passes the messages that introduce two riders to each other. A line is opened when somebody's microphone is on and another's speaker is on. Riders with a line could find out each other's internet address, and the lobby says so. There is no relay, so between some networks, mostly mobile data and offices, voice cannot connect; the game says so and the ride itself is not affected. Cloudflare's free STUN server helps the browsers find each other.
+
 A bike sends about 3 to 7 messages a second while moving and under one when standing.
 
 ## Where things are
@@ -136,6 +139,7 @@ A bike sends about 3 to 7 messages a second while moving and under one when stan
 - `js/backfire.js`, `flame.js`, `pop.js`: when the exhaust pops, how it looks and how it sounds
 - `js/hall.js`: who is online, open parties and finding a ride
 - `js/room.js`, `net.js`: lobby rules and the line to the live server
+- `js/voice.js`: talking to the others in a party
 - `server/channel.js`, `worker.js`: the live server on Cloudflare
 - `js/wire.js`: what bikes send each other, and the prediction that keeps friends moving smoothly
 - `js/friends.js`, `lobby.js`, `looks.js`: friends in the world, the lobby screens, and what a rider can wear
